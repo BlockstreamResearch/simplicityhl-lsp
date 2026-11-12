@@ -203,6 +203,13 @@ impl LanguageServer for Backend {
             return Ok(None);
         }
 
+        let path = uri.to_file_path();
+        let extension = path.as_deref().and_then(std::path::Path::extension);
+        if extension.is_some_and(|ext| ext.eq_ignore_ascii_case("simpl")) {
+            // TODO: implement semantic token highlight
+            return Ok(None);
+        }
+
         let documents = self.workspace.read().await;
 
         // Return None if document not found (e.g., file has parse errors)
@@ -475,6 +482,14 @@ impl Backend {
             return;
         };
         let path = path_buf.as_ref();
+        let extension = path.extension();
+
+        if extension.is_some_and(|ext| ext.eq_ignore_ascii_case("simpl")) {
+            // Raw Simplicity highlighting reads the current buffer directly; diagnostics
+            // are not implemented yet, so do not send it through SimplicityHL analysis.
+            // TODO: implement validation of Simplicity
+            return;
+        }
 
         if crate::witness::is_witness_file(path) {
             self.on_change_witness(params).await;
