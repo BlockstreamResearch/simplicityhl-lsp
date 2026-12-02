@@ -30,12 +30,8 @@ pub fn parse(input: &str) -> Option<CompletionType> {
         )),
     ));
 
-    let output = parser.parse(input);
-    let Ok(completion) = output else {
-        return None;
-    };
-
-    completion.1.last().cloned()
+    let (_, mut events) = parser.parse(input).ok()?;
+    Some(events.pop().unwrap_or(CompletionType::OtherSymbol))
 }
 
 /// Parses a variable assignment statement ending with a completion trigger '<'.
@@ -184,7 +180,9 @@ mod tests {
             ("let ok: bool = a <", Some(NonCompletionSymbol)),
             ("some other keywords", Some(Identifier("keywords".into()))),
             ("a =", Some(OtherSymbol)),
-            ("", None),
+            ("", Some(OtherSymbol)),
+            ("    ", Some(OtherSymbol)),
+            ("\t", Some(OtherSymbol)),
         ] {
             assert_eq!(parse(input), expected, "input: {input:?}");
         }
