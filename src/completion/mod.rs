@@ -33,13 +33,16 @@ pub struct CompletionProvider {
 impl CompletionProvider {
     /// Create new [`CompletionProvider`] with evaluated jets and builtins completions.
     pub fn new() -> Self {
+        let from_template = |template: &types::FunctionTemplate| {
+            template_to_completion(template, template.get_insert_text(template.args.iter()))
+        };
         let jets_completion = jet::get_jets_completions()
             .iter()
-            .map(template_to_completion)
+            .map(from_template)
             .collect();
         let builtin_completion = builtin::get_builtin_functions()
             .iter()
-            .map(template_to_completion)
+            .map(from_template)
             .collect();
 
         let modules_completion = [
@@ -70,7 +73,11 @@ impl CompletionProvider {
             .iter()
             .map(|(func, doc)| {
                 let template = function_to_template(func, doc);
-                template_to_completion(&template)
+                let names = func
+                    .params()
+                    .iter()
+                    .map(simplicityhl::parse::FunctionParam::identifier);
+                template_to_completion(&template, template.get_insert_text(names))
             })
             .collect()
     }
@@ -129,7 +136,7 @@ pub fn function_to_template(func: &Function, doc: &str) -> types::FunctionTempla
 }
 
 /// Convert [`types::FunctionTemplate`] to [`CompletionItem`].
-fn template_to_completion(func: &types::FunctionTemplate) -> CompletionItem {
+fn template_to_completion(func: &types::FunctionTemplate, insert_text: String) -> CompletionItem {
     CompletionItem {
         label: func.display_name.clone(),
         // Because `into` has different structure, completion with CompletionItemKind::FUNCTION
@@ -144,7 +151,7 @@ fn template_to_completion(func: &types::FunctionTemplate) -> CompletionItem {
             kind: MarkupKind::Markdown,
             value: func.description.clone(),
         })),
-        insert_text: Some(func.get_insert_text()),
+        insert_text: Some(insert_text),
         insert_text_format: Some(InsertTextFormat::SNIPPET),
         ..Default::default()
     }
@@ -173,5 +180,37 @@ fn type_cast_completion(to: &str, from: &str) -> CompletionItem {
         insert_text: Some(format!("{from}>::into(${{1:{from}}})")),
         insert_text_format: Some(InsertTextFormat::SNIPPET),
         ..Default::default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::CompletionProvider;
+    use simplicityhl::error::DiagnosticManager;
+    use simplicityhl::parse::{Item, ParseFromStrWithErrors, Program};
+    use simplicityhl::UnstableFeatures;
+
+    #[test]
+    fn user_function_completion_inserts_argument_names_and_displays_types() {
+        let program = Program::parse_from_str_with_errors(
+            0,
+            "fn transfer(amount: u32, fee: u32) -> u32 { amount }",
+            &UnstableFeatures::none(),
+            &mut DiagnosticManager::new(),
+        )
+        .expect("valid function");
+        let [Item::Function(function)] = program.items() else {
+            panic!("expected a single function");
+        };
+
+        let items = CompletionProvider::get_function_completions(&[(function, "")]);
+        assert_eq!(
+            items[0].detail.as_deref(),
+            Some("fn(amount: u32, fee: u32) -> u32")
+        );
+        assert_eq!(
+            items[0].insert_text.as_deref(),
+            Some("transfer(${1:amount}, ${2:fee})")
+        );
     }
 }
