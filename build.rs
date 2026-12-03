@@ -6,7 +6,7 @@ use std::process::Command;
 
 fn main() {
     // Only check .git/HEAD dirty status if it exists.
-    // In reverse, building dependent crates may lead to false positives and rebuilds.
+    // Otherwise, building dependent crates may lead to false positives and rebuilds.
     if Path::new(".git/HEAD").exists() {
         println!("cargo:rerun-if-changed=.git/HEAD");
     }
