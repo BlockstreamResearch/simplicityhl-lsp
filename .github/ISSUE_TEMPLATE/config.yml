@@ -1,0 +1,11 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Compiler bug
+    url: https://github.com/BlockstreamResearch/SimplicityHL/issues/new/choose
+    about: Wrong errors from `simc` itself, or a problem in the language
+  - name: VS Code extension bug
+    url: https://github.com/BlockstreamResearch/simplicityhl-vscode/issues/new/choose
+    about: Highlighting, the settings UI, installing the server
+  - name: Question
+    url: https://community.simplicity-lang.org/
+    about: Ask on the Simplicity community forum
