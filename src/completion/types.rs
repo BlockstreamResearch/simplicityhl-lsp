@@ -65,12 +65,14 @@ impl FunctionTemplate {
     }
 
     /// Get text, which would inserted when completion triggered
-    pub fn get_insert_text(&self) -> String {
+    pub fn get_insert_text(
+        &self,
+        placeholders: impl Iterator<Item = impl std::fmt::Display>,
+    ) -> String {
         format!(
             "{}({})",
             self.snippet,
-            self.args
-                .iter()
+            placeholders
                 .enumerate()
                 .map(|(index, item)| {
                     format!("${{{}:{}}}", index + 1 + self.generics.len(), item)
