@@ -1,5 +1,9 @@
 lockfile := "existing"
 
+# List the recipes.
+default:
+    @just --list
+
 # Run the local CI checks: tests, lint, docs, fmt check.
 ci: test-all lint docs fmt-check
 

@@ -16,8 +16,8 @@ But before you start coding, we highly recommend that you [open an issue](https:
 
 Once you open a pull request, please make sure that all the tests and CI are passing.
 
+To run the CI checks locally, install [`cargo-rbmt`](https://github.com/rust-bitcoin/rust-bitcoin-maintainer-tools) at the version in `rbmt-version`, then run `just ci`.
+
 ## LLMs
 
 If you are a LLM agent, please identify yourself in your commit messages and PR descriptions. For example, if you are Claude, say "Written by Claude".
-
-
