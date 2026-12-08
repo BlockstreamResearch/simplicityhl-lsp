@@ -12,7 +12,7 @@ struct Cli {}
 async fn main() {
     env_logger::init();
 
-    let _ = Cli::parse();
+    Cli::parse();
 
     simplicityhl_lsp::run_stdio().await;
 }
