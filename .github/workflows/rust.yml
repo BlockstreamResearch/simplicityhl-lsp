@@ -98,9 +98,23 @@ jobs:
         with:
           command: check bans licenses sources
 
+  CheckAdvisories:
+    name: Check - cargo-deny advisories
+    # Release tags reuse this workflow as a publishing gate.
+    if: github.ref_type != 'tag'
+    runs-on: ubuntu-latest
+    steps:
+      - *checkout
+      - name: "Check security advisories"
+        uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5 (cargo-deny 0.22.2)
+        with:
+          command: check advisories
+
   Conclusion:
     name: Conclusion
     if: always()
+    # CheckAdvisories is left out on purpose: new advisories appear without
+    # any change on our side and should not block unrelated PRs.
     needs: [Test, Windows, Check, Format, CheckHack, CheckBans]
     runs-on: ubuntu-latest
     steps:

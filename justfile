@@ -54,6 +54,10 @@ hack-check:
 deny-check:
     cargo deny check bans licenses sources
 
+# Check dependencies for security advisories.
+deny-advisories:
+    cargo deny check advisories
+
 # Uninstall the Cargo tools for CI checks.
 uninstall:
     cargo uninstall cargo-rbmt cargo-hack cargo-deny
