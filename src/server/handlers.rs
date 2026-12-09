@@ -24,6 +24,7 @@ use crate::completion::imports::{self, ImportCompletionContext};
 use crate::config::Settings;
 use crate::error::LspError;
 use crate::format::{self, FormatError};
+use crate::input_file;
 use crate::navigation::ReferenceTarget;
 use crate::project::ProjectContext;
 use crate::text::{offset_to_position, position_to_offset};
@@ -195,7 +196,7 @@ impl LanguageServer for Backend {
         params: SemanticTokensParams,
     ) -> Result<Option<SemanticTokensResult>> {
         let uri = &params.text_document.uri;
-        if is_witness(uri) {
+        if is_input_file_uri(uri) {
             return Ok(None);
         }
 
@@ -219,7 +220,7 @@ impl LanguageServer for Backend {
         params: DocumentSymbolParams,
     ) -> Result<Option<DocumentSymbolResponse>> {
         let uri = &params.text_document.uri;
-        if is_witness(uri) {
+        if is_input_file_uri(uri) {
             return Ok(None);
         }
 
@@ -350,7 +351,7 @@ impl LanguageServer for Backend {
 
     async fn hover(&self, params: HoverParams) -> Result<Option<Hover>> {
         let uri = &params.text_document_position_params.text_document.uri;
-        if is_witness(uri) {
+        if is_input_file_uri(uri) {
             return Ok(None);
         }
 
@@ -400,10 +401,9 @@ impl LanguageServer for Backend {
     }
 }
 
-fn is_witness(uri: &Uri) -> bool {
-    std::path::Path::new(uri.path().as_str())
-        .extension()
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("wit"))
+fn is_input_file_uri(uri: &Uri) -> bool {
+    uri.to_file_path()
+        .is_some_and(|path| input_file::is_input_file(path.as_ref()))
 }
 
 impl Backend {
@@ -470,12 +470,8 @@ impl Backend {
         };
         let path = path_buf.as_ref();
 
-        // Check if this is a witness file
-        if path
-            .extension()
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("wit"))
-        {
-            self.on_change_witness(params).await;
+        if input_file::is_input_file(path) {
+            self.on_change_input_file(params).await;
             return;
         }
 
@@ -495,11 +491,11 @@ impl Backend {
         .await;
     }
 
-    /// Validate witness (.wit) files
-    async fn on_change_witness(&self, params: AnalysisInput) {
+    /// Validate witness and argument files.
+    async fn on_change_input_file(&self, params: AnalysisInput) {
         // Parsing is input-dependent work. Keep it outside the global diagnostic gate and
         // workspace write lock; the generation check below safely discards stale results.
-        let diagnostics = crate::witness::validate(&params.text);
+        let diagnostics = input_file::diagnostics(&params.text);
         self.run_diagnostic_transaction(|workspace| {
             workspace.diagnostics_if_current(
                 params.uri.clone(),

@@ -25,15 +25,15 @@ fn watched_file_registration_matches_the_protocol_contract() {
     );
 }
 
-type WitnessPublications = StdArc<StdMutex<Vec<(Option<i32>, Vec<String>)>>>;
+type InputPublications = StdArc<StdMutex<Vec<(Option<i32>, Vec<String>)>>>;
 
-async fn capture_witness_update(
+async fn capture_input_update(
     transaction: &DiagnosticTransaction,
     workspace: &RwLock<WorkspaceState>,
     input: AnalysisInput,
-    publications: &WitnessPublications,
+    publications: &InputPublications,
 ) {
-    let diagnostics = crate::witness::validate(&input.text);
+    let diagnostics = crate::input_file::diagnostics(&input.text);
     transaction
         .run(
             workspace,
@@ -64,22 +64,22 @@ async fn capture_witness_update(
 }
 
 #[tokio::test]
-async fn stale_witness_diagnostics_cannot_overwrite_a_newer_generation() {
+async fn stale_input_diagnostics_cannot_overwrite_a_newer_generation() {
     let uri = Uri::from_file_path(std::env::temp_dir().join("contract.wit")).unwrap();
     let workspace = RwLock::new(WorkspaceState::default());
     let transaction = DiagnosticTransaction::default();
     let publications = StdArc::new(StdMutex::new(Vec::new()));
-    let invalid = r#"{"amount":{"value":1}}"#;
+    let invalid = r#"{"amount":{"value":1,"type":"u32"}}"#;
     let stale = workspace.write().await.begin_open(&uri, invalid, Some(1));
 
-    let valid = r#"{"amount":{"value":1,"type":"u32"}}"#;
+    let valid = r#"{"amount":{"value":"1","type":"u32"}}"#;
     let current = workspace
         .write()
         .await
         .begin_change(&uri, valid, Some(2))
-        .expect("open witness change");
-    capture_witness_update(&transaction, &workspace, current, &publications).await;
-    capture_witness_update(&transaction, &workspace, stale, &publications).await;
+        .expect("open input file change");
+    capture_input_update(&transaction, &workspace, current, &publications).await;
+    capture_input_update(&transaction, &workspace, stale, &publications).await;
 
     assert!(workspace.read().await.get(&uri).is_none());
     assert_eq!(*publications.lock().unwrap(), [(Some(2), Vec::new())]);
