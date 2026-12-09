@@ -23,40 +23,64 @@ fn initialize_response_matches_the_public_protocol_fixture() {
 }
 
 #[test]
-fn witness_diagnostics_follow_document_versions_over_stdio() {
+fn input_file_diagnostics_follow_document_versions_over_stdio() {
     let root = TempDir::new().expect("workspace");
     let root_uri = file_uri(root.path());
-    let witness_uri = file_uri(&root.path().join("contract.wit"));
     let mut server = LspProcess::spawn();
     server.initialize(&root_uri, &json!({}));
 
-    server.notify(
-        "textDocument/didOpen",
-        &json!({
-            "textDocument": {
-                "uri": witness_uri,
-                "languageId": "simplicityhl-witness",
-                "version": 1,
-                "text": r#"{"amount":{"value":1}}"#
-            }
-        }),
-    );
-    let invalid = server.diagnostics(&witness_uri, 1);
-    assert!(invalid["params"]["diagnostics"]
-        .as_array()
-        .is_some_and(|items| items.iter().any(|item| item["message"]
-            .as_str()
-            .is_some_and(|message| message.contains("missing required 'type'")))));
+    let cases = [
+        (
+            "contract.wit",
+            r#"{"AMOUNT":{"value":42,"type":"u32"}}"#,
+            "expected a borrowed string",
+            r#"{"AMOUNT":"42"}"#,
+        ),
+        (
+            "contract.ARGS",
+            r#"{"LIMIT":"42","LIMIT":"43"}"#,
+            "Name `LIMIT` is assigned twice",
+            r#"{"LIMIT":{"value":"42","type":"u32"}}"#,
+        ),
+    ];
+    for (filename, invalid_text, error_detail, valid_text) in cases {
+        let uri = file_uri(&root.path().join(filename));
+        server.notify(
+            "textDocument/didOpen",
+            &json!({
+                "textDocument": {
+                    "uri": uri,
+                    "languageId": "simplicityhl-witness",
+                    "version": 1,
+                    "text": invalid_text
+                }
+            }),
+        );
+        let invalid = server.diagnostics(&uri, 1);
+        let diagnostics = invalid["params"]["diagnostics"]
+            .as_array()
+            .expect("diagnostic array");
+        assert_eq!(diagnostics.len(), 1, "{filename}: {invalid}");
+        let diagnostic = &diagnostics[0];
+        assert_eq!(diagnostic["severity"], 1);
+        assert_eq!(diagnostic["source"], "simplicityhl");
+        let message = diagnostic["message"].as_str().expect("diagnostic message");
+        assert!(
+            message.starts_with("Invalid SimplicityHL input"),
+            "{message}"
+        );
+        assert!(message.contains(error_detail), "{message}");
 
-    server.notify(
-        "textDocument/didChange",
-        &json!({
-            "textDocument": { "uri": witness_uri, "version": 2 },
-            "contentChanges": [{ "text": r#"{"amount":{"value":1,"type":"u32"}}"# }]
-        }),
-    );
-    let valid = server.diagnostics(&witness_uri, 2);
-    assert_eq!(valid["params"]["diagnostics"], json!([]));
+        server.notify(
+            "textDocument/didChange",
+            &json!({
+                "textDocument": { "uri": uri, "version": 2 },
+                "contentChanges": [{ "text": valid_text }]
+            }),
+        );
+        let valid = server.diagnostics(&uri, 2);
+        assert_eq!(valid["params"]["diagnostics"], json!([]), "{filename}");
+    }
     server.shutdown();
 }
 
