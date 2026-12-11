@@ -342,3 +342,61 @@ fn definition_resolves_imports_and_calls_across_non_crate_reexports_over_stdio()
     }
     server.shutdown();
 }
+
+#[test]
+fn target_change_reanalyzes_open_documents_and_switches_jet_docs() {
+    let root = TempDir::new().expect("workspace");
+    fs::create_dir_all(root.path().join("simf")).expect("source directory");
+    fs::write(root.path().join("Simplex.toml"), "").expect("manifest");
+
+    let source = "fn main() {\n    assert!(jet::le_64(1000, jet::current_value()));\n}\n";
+    let path = root.path().join("simf/main.simf");
+    fs::write(&path, source).expect("source");
+
+    let document_uri = file_uri(&path);
+    let mut server = LspProcess::spawn();
+    server.initialize(&file_uri(root.path()), &json!({}));
+
+    server.notify(
+        "textDocument/didOpen",
+        &json!({
+            "textDocument": {
+                "uri": document_uri,
+                "languageId": "simplicityhl",
+                "version": 1,
+                "text": source
+            }
+        }),
+    );
+    let elements = server.diagnostics(&document_uri, 1);
+    assert!(
+        elements["params"]["diagnostics"][0]["message"]
+            .as_str()
+            .is_some_and(|message| message.contains("Jet `current_value` does not exist")),
+        "{elements}"
+    );
+
+    server.notify(
+        "workspace/didChangeConfiguration",
+        &json!({ "settings": { "simplicityhl": { "target": "bitcoin" } } }),
+    );
+    let bitcoin = server.diagnostics(&document_uri, 1);
+    assert_eq!(bitcoin["params"]["diagnostics"], json!([]));
+
+    let hover = server.request(
+        2,
+        "textDocument/hover",
+        &json!({
+            "textDocument": { "uri": document_uri },
+            "position": { "line": 1, "character": 36 }
+        }),
+    );
+    let contents = hover
+        .pointer("/result/contents/value")
+        .and_then(Value::as_str);
+    assert!(
+        contents.is_some_and(|text| text.contains("fn current_value() -> u64")),
+        "{hover}"
+    );
+    server.shutdown();
+}
