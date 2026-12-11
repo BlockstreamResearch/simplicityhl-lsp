@@ -9,7 +9,6 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ropey::Rope;
-use simplicityhl::ast::ElementsJetHinter;
 use simplicityhl::error::{
     Diagnostic as CompilerDiagnostic, DiagnosticManager, Error as CompilerError, Span,
 };
@@ -23,7 +22,7 @@ pub(crate) use resolution::use_items;
 pub use sources::{Functions, SourceSet};
 
 use self::resolution::collect_use_declarations;
-use crate::config::Settings;
+use crate::config::{Settings, Target};
 use crate::project::ProjectContext;
 use crate::text::{get_comments_from_lines, offset_to_position};
 
@@ -40,6 +39,8 @@ pub struct AnalysisSnapshot {
     pub text: Rope,
     /// Compiler errors and warnings, for the root and the files it imports.
     pub compiler_diagnostics: Vec<CompilerDiagnostic>,
+    /// Chain whose jets the program was checked against.
+    pub target: Target,
     /// Calls are resolved in the scope where they're written (see `resolve_custom_call`)
     call_scopes: HashMap<Span, Arc<HashMap<String, parse::Function>>>,
 }
@@ -52,6 +53,7 @@ impl AnalysisSnapshot {
             sources: SourceSet::root(uri, text.clone()),
             text,
             compiler_diagnostics: Vec::new(),
+            target: Target::default(),
             call_scopes: HashMap::new(),
         }
     }
@@ -96,11 +98,13 @@ impl AnalysisSnapshot {
             &mut diagnostics,
         ) else {
             let mut snapshot = Self::new(root_uri, Rope::from_str(text));
+            snapshot.target = settings.target;
             snapshot.compiler_diagnostics = diagnostics.diagnostics().to_vec();
             return snapshot;
         };
 
         let mut snapshot = Self::from_program(&program, shared_text.as_ref(), path);
+        snapshot.target = settings.target;
         let dependencies = match ProjectContext::discover(path, &settings.project, workspace_roots)
             .and_then(|project| project.dependency_map(path))
         {
@@ -120,7 +124,7 @@ impl AnalysisSnapshot {
             analysis_source,
             &dependencies,
             &unstable_features,
-            Box::new(ElementsJetHinter::new()),
+            settings.target.jet_hinter(),
         ) {
             Ok(template_ast) => {
                 snapshot.populate_visible_functions(&template_ast);

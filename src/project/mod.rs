@@ -53,6 +53,8 @@ impl ProjectContext {
             (canonicalize_existing_ancestor(&workspace_root)?, None)
         };
 
+        // TODO: read the target from `Simplex.toml` here, once smplx-build has it;
+        // see `Settings::target`.
         let source_root = if !settings.source_directory.trim().is_empty() {
             resolve_existing(&project_root, &settings.source_directory)?
         } else if let Some(config) = &root_config {

@@ -301,7 +301,7 @@ impl LanguageServer for Backend {
         let uri = &params.text_document_position.text_document.uri;
         let pos = params.text_document_position.position;
 
-        let (source_prefix, functions) = {
+        let (source_prefix, functions, target) = {
             let documents = self.workspace.read().await;
 
             let Some(doc) = documents.get(uri) else {
@@ -316,7 +316,7 @@ impl LanguageServer for Backend {
                 return Ok(None);
             };
 
-            (prefix.to_string(), doc.functions.clone())
+            (prefix.to_string(), doc.functions.clone(), doc.target)
         };
 
         if let Some(context) = ImportCompletionContext::at(&source_prefix, source_prefix.len()) {
@@ -342,7 +342,7 @@ impl LanguageServer for Backend {
             .map_or(source_prefix.as_str(), |(_, line)| line);
         let completions = self
             .completion_provider
-            .process_completions(prefix, &functions.functions_and_docs())
+            .process_completions(target, prefix, &functions.functions_and_docs())
             .map(CompletionResponse::Array);
 
         Ok(completions)

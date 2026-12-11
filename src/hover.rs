@@ -1,5 +1,3 @@
-use std::str::FromStr;
-
 use simplicityhl::parse::CallName;
 use tower_lsp_server::lsp_types::{
     Hover, HoverContents, MarkupContent, MarkupKind, Position, Range,
@@ -22,13 +20,10 @@ pub fn at(snapshot: &AnalysisSnapshot, position: Position) -> Result<Option<Hove
 
     let description = match call.name() {
         CallName::Jet(jet) => {
-            let Ok(element) =
-                simplicityhl::simplicity::jet::Elements::from_str(format!("{jet}").as_str())
+            let Some(template) = completion::jet::template(snapshot.target, &jet.to_string())
             else {
                 return Ok(None);
             };
-
-            let template = completion::jet::jet_to_template(element);
             format!(
                 "Jet function\n```simplicityhl\nfn {}({}) -> {}\n```\n---\n\n{}",
                 template.display_name,
