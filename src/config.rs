@@ -2,7 +2,30 @@ use std::collections::BTreeMap;
 
 use serde::Deserialize;
 use serde_json::Value;
+use simplicityhl::ast::{BitcoinJetHinter, CoreJetHinter, ElementsJetHinter, JetHinter};
 use simplicityhl::{UnstableFeature, UnstableFeatures};
+
+/// The chain a program is checked for, named as `simc --target` names it.
+// TODO: move this into a CLI module of the SimplicityHL library.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "lowercase")]
+pub enum Target {
+    #[default]
+    Elements,
+    Bitcoin,
+    /// Only the jets every chain has.
+    Core,
+}
+
+impl Target {
+    pub fn jet_hinter(self) -> Box<dyn JetHinter> {
+        match self {
+            Self::Elements => Box::new(ElementsJetHinter::new()),
+            Self::Bitcoin => Box::new(BitcoinJetHinter::new()),
+            Self::Core => Box::new(CoreJetHinter::new()),
+        }
+    }
+}
 
 /// Runtime configuration shared by every editor client.
 ///
@@ -11,9 +34,15 @@ use simplicityhl::{UnstableFeature, UnstableFeatures};
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Settings {
+    // TODO: read these from `Simplex.toml` directly; see
+    // https://github.com/BlockstreamResearch/smplx/pull/222.
     pub experimental_features: ExperimentalFeatures,
     pub project: ProjectSettings,
     pub formatter: FormatterSettings,
+    /// Chain whose jets the program can call. Defaults to `elements`,
+    /// like `simc --target` and Simplex.
+    // TODO: the target belongs in `Simplex.toml`.
+    pub target: Target,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
@@ -128,6 +157,7 @@ mod tests {
         assert!(!settings.experimental_features.imports);
         assert!(!settings.experimental_features.enums);
         assert!(settings.project.simplex.enabled);
+        assert_eq!(settings.target, Target::Elements);
     }
 
     #[test]
@@ -156,7 +186,8 @@ mod tests {
                         "math": { "path": "../math/simf", "context": "contracts/lib" }
                     }
                 },
-                "formatter": { "path": "/opt/simplex/bin/simfmt" }
+                "formatter": { "path": "/opt/simplex/bin/simfmt" },
+                "target": "bitcoin"
             }
         }))
         .expect("valid settings");
@@ -173,16 +204,19 @@ mod tests {
             Some("contracts/lib")
         );
         assert_eq!(settings.formatter.path, "/opt/simplex/bin/simfmt");
+        assert_eq!(settings.target, Target::Bitcoin);
     }
 
     #[test]
     fn accepts_an_unwrapped_configuration_section() {
         let settings = Settings::from_json(serde_json::json!({
             "experimentalFeatures": { "imports": true, "enums": true, "raw_hash": true },
+            "target": "core",
         }))
         .expect("valid settings");
 
         assert!(settings.experimental_features.imports);
         assert!(settings.experimental_features.enums);
+        assert_eq!(settings.target, Target::Core);
     }
 }
