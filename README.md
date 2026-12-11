@@ -47,7 +47,8 @@ defaults below are what the server uses when a client sends nothing.
     },
     "formatter": {
       "path": ""
-    }
+    },
+    "target": "elements"
   }
 }
 ```
@@ -56,6 +57,8 @@ defaults below are what the server uses when a client sends nothing.
   syntax. It is off by default because the feature is unstable in the compiler itself.
 - `experimentalFeatures.enums` enables enum declarations and enum match patterns,
   likewise unstable in the compiler.
+- `target` is the chain the program is checked for, the same as `simc --target`:
+  `elements`, `bitcoin`, or `core`. It defaults to `elements`, like `simc` and Simplex.
 - `project.simplex.enabled` looks for the nearest `Simplex.toml` in the file's ancestors
   and honours its `build.src_dir` and `[dependencies]`, resolving path dependencies
   recursively and locating installed git dependencies under `deps/`. Like `simplex`, it
