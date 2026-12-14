@@ -72,10 +72,10 @@ async fn stale_witness_diagnostics_cannot_overwrite_a_newer_generation() {
     let workspace = RwLock::new(WorkspaceState::default());
     let transaction = DiagnosticTransaction::default();
     let publications = StdArc::new(StdMutex::new(Vec::new()));
-    let invalid = r#"{"amount":{"value":1}}"#;
+    let invalid = r#"{"amount":{"value":1,"type":"u32"}}"#;
     let stale = workspace.write().await.begin_open(&uri, invalid, Some(1));
 
-    let valid = r#"{"amount":{"value":1,"type":"u32"}}"#;
+    let valid = r#"{"amount":{"value":"1","type":"u32"}}"#;
     let current = workspace
         .write()
         .await

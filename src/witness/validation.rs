@@ -1,158 +1,79 @@
-use std::collections::HashMap;
+use std::path::Path;
 
-use tower_lsp_server::lsp_types::{Diagnostic, Position, Range};
+use ropey::Rope;
+use tower_lsp_server::lsp_types::{Diagnostic, DiagnosticSeverity, Range};
 
-/// Validate a witness (`.wit`) document and return diagnostics in LSP coordinates.
+use simplicityhl::UnresolvedValues;
+
+use crate::text::offset_to_position;
+
+const WITNESS_EXT: &str = "wit";
+const ARGS_EXT: &str = "args";
+
+/// In our context witness files are arguments with `.args` extension and witness with `.wit`.
+pub fn is_witness_file(path: &Path) -> bool {
+    path.extension().is_some_and(|ext| {
+        ext.eq_ignore_ascii_case(WITNESS_EXT) || ext.eq_ignore_ascii_case(ARGS_EXT)
+    })
+}
+
+/// Validate a witness or arguments (`.wit` or `.args`) document and return diagnostics in LSP coordinates.
 pub fn validate(text: &str) -> Vec<Diagnostic> {
-    let json: serde_json::Value = match serde_json::from_str(text) {
-        Ok(value) => value,
-        Err(error) => {
-            let position = json_error_position(text, &error);
-            return vec![Diagnostic::new_simple(
-                Range::new(
-                    position,
-                    Position::new(position.line, position.character.saturating_add(1)),
-                ),
-                format!("JSON syntax error: {error}"),
-            )];
-        }
+    let Err(error) = serde_json::from_str::<UnresolvedValues>(text) else {
+        return Vec::new();
     };
 
-    let Some(witnesses) = json.as_object() else {
-        return vec![Diagnostic::new_simple(
-            Range::new(Position::new(0, 0), Position::new(0, 1)),
-            "Witness file must be a JSON object".to_string(),
-        )];
+    let context = if error.is_data() {
+        "Invalid SimplicityHL input"
+    } else {
+        "JSON syntax error"
     };
 
-    let positions = key_positions(text);
-    let mut diagnostics = Vec::new();
-    for (name, value) in witnesses {
-        let Some(witness) = value.as_object() else {
-            push_at_key(
-                &mut diagnostics,
-                &positions,
-                name,
-                format!("Witness '{name}' must be an object with 'value' and 'type' fields"),
-            );
-            continue;
-        };
-
-        for field in ["value", "type"] {
-            if !witness.contains_key(field) {
-                push_at_key(
-                    &mut diagnostics,
-                    &positions,
-                    name,
-                    format!("Witness '{name}' is missing required '{field}' field"),
-                );
-            }
-        }
-    }
-    diagnostics
+    vec![Diagnostic {
+        range: error_range(text, &error),
+        severity: Some(DiagnosticSeverity::ERROR),
+        source: Some("simplicityhl".to_string()),
+        message: format!("{context}: {error}"),
+        ..Diagnostic::default()
+    }]
 }
 
-fn push_at_key(
-    diagnostics: &mut Vec<Diagnostic>,
-    positions: &HashMap<String, Position>,
-    key: &str,
-    message: String,
-) {
-    if let Some(&position) = positions.get(key) {
-        diagnostics.push(Diagnostic::new_simple(
-            Range::new(position, position),
-            message,
-        ));
-    }
+fn error_range(text: &str, error: &serde_json::Error) -> Range {
+    let offset = json_error_offset(text, error);
+    let rope = Rope::from_str(text);
+
+    let start = offset_to_position(offset, &rope).unwrap_or_default();
+    let end = text[offset..]
+        .chars()
+        .next()
+        .filter(|character| !matches!(character, '\r' | '\n'))
+        .and_then(|character| offset_to_position(offset + character.len_utf8(), &rope).ok())
+        .filter(|end| end.line == start.line)
+        .unwrap_or(start);
+
+    Range::new(start, end)
 }
 
-// TODO: Replace this scanner with a standard span-aware JSON parser once one can provide decoded
-// top-level object keys together with their original source ranges.
-fn key_positions(text: &str) -> HashMap<String, Position> {
-    let mut positions = HashMap::new();
-    let mut depth = 0_usize;
-    let mut line = 0_usize;
-    let mut utf16_column = 0_usize;
-    let mut expecting_top_level_key = false;
-    let mut in_string = false;
-    let mut escaped = false;
-    let mut string_is_key = false;
-    let mut string_start = 0_usize;
-    let mut string_position = Position::new(0, 0);
-
-    for (byte_index, character) in text.char_indices() {
-        if in_string {
-            if escaped {
-                escaped = false;
-            } else if character == '\\' {
-                escaped = true;
-            } else if character == '"' {
-                in_string = false;
-                if string_is_key {
-                    let quoted = &text[string_start..byte_index + character.len_utf8()];
-                    if let Ok(key) = serde_json::from_str::<String>(quoted) {
-                        positions.insert(key, string_position);
-                    }
-                    expecting_top_level_key = false;
-                }
-            }
-        } else {
-            match character {
-                '"' => {
-                    in_string = true;
-                    string_is_key = depth == 1 && expecting_top_level_key;
-                    string_start = byte_index;
-                    string_position = Position::new(
-                        u32::try_from(line).unwrap_or(u32::MAX),
-                        u32::try_from(utf16_column).unwrap_or(u32::MAX),
-                    );
-                }
-                '{' | '[' => {
-                    depth += 1;
-                    if depth == 1 && character == '{' {
-                        expecting_top_level_key = true;
-                    }
-                }
-                '}' | ']' => {
-                    if depth == 1 {
-                        expecting_top_level_key = false;
-                    }
-                    depth = depth.saturating_sub(1);
-                }
-                ',' if depth == 1 => expecting_top_level_key = true,
-                _ => {}
-            }
-        }
-
-        if character == '\n' {
-            line += 1;
-            utf16_column = 0;
-        } else {
-            utf16_column += character.len_utf16();
-        }
+/// Convert the position of a JSON error into a byte offset in `text`.
+///
+/// `serde_json` only treats `\n` as a line break, and both its line and its byte column are
+/// 1-based. Either can be reported as 0, hence the saturating subtraction.
+fn json_error_offset(text: &str, error: &serde_json::Error) -> usize {
+    if error.is_eof() {
+        return text.len();
     }
 
-    positions
-}
-
-fn json_error_position(text: &str, error: &serde_json::Error) -> Position {
     let line_number = error.line().saturating_sub(1);
     let byte_column = error.column().saturating_sub(1);
-    let utf16_column = text
-        .lines()
-        .nth(line_number)
-        .map(|line| utf16_column_at_byte(line, byte_column))
-        .unwrap_or_default();
-    Position::new(
-        u32::try_from(line_number).unwrap_or(u32::MAX),
-        u32::try_from(utf16_column).unwrap_or(u32::MAX),
-    )
-}
+    let line_start: usize = text
+        .split_inclusive('\n')
+        .take(line_number)
+        .map(str::len)
+        .sum();
 
-fn utf16_column_at_byte(line: &str, byte_column: usize) -> usize {
-    let mut boundary = byte_column.min(line.len());
-    while !line.is_char_boundary(boundary) {
-        boundary -= 1;
+    let mut offset = (line_start + byte_column).min(text.len());
+    while !text.is_char_boundary(offset) {
+        offset -= 1;
     }
-    line[..boundary].encode_utf16().count()
+    offset
 }

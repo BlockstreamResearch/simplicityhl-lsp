@@ -37,7 +37,7 @@ fn witness_diagnostics_follow_document_versions_over_stdio() {
                 "uri": witness_uri,
                 "languageId": "simplicityhl-witness",
                 "version": 1,
-                "text": r#"{"amount":{"value":1}}"#
+                "text": r#"{"amount":{"value":"1"}}"#
             }
         }),
     );
@@ -47,17 +47,63 @@ fn witness_diagnostics_follow_document_versions_over_stdio() {
             .as_array()
             .is_some_and(|items| items.iter().any(|item| item["message"]
                 .as_str()
-                .is_some_and(|message| message.contains("missing required 'type'"))))
+                .is_some_and(|message| message.contains("missing field `type`"))))
     );
 
     server.notify(
         "textDocument/didChange",
         &json!({
             "textDocument": { "uri": witness_uri, "version": 2 },
-            "contentChanges": [{ "text": r#"{"amount":{"value":1,"type":"u32"}}"# }]
+            "contentChanges": [{ "text": r#"{"amount":{"value":"1","type":"u32"}}"# }]
         }),
     );
     let valid = server.diagnostics(&witness_uri, 2);
+    assert_eq!(valid["params"]["diagnostics"], json!([]));
+    server.shutdown();
+}
+
+#[test]
+fn argument_diagnostics_follow_document_versions_over_stdio() {
+    let root = TempDir::new().expect("workspace");
+    let root_uri = file_uri(root.path());
+    let arguments_uri = file_uri(&root.path().join("contract.args"));
+
+    let mut server = LspProcess::spawn();
+    server.initialize(&root_uri, &json!({}));
+
+    server.notify(
+        "textDocument/didOpen",
+        &json!({
+            "textDocument": {
+                "uri": arguments_uri,
+                "languageId": "simplicityhl-arguments",
+                "version": 1,
+                "text": r#"{"LIMIT":"42","LIMIT":"43"}"#
+            }
+        }),
+    );
+
+    let invalid = server.diagnostics(&arguments_uri, 1);
+    let diagnostics = invalid["params"]["diagnostics"]
+        .as_array()
+        .expect("diagnostic array");
+
+    assert_eq!(diagnostics.len(), 1, "{invalid}");
+    assert_eq!(diagnostics[0]["severity"], 1);
+    assert_eq!(diagnostics[0]["source"], "simplicityhl");
+    assert!(diagnostics[0]["message"]
+        .as_str()
+        .is_some_and(|message| message.contains("Name `LIMIT` is assigned twice")));
+
+    server.notify(
+        "textDocument/didChange",
+        &json!({
+            "textDocument": { "uri": arguments_uri, "version": 2 },
+            "contentChanges": [{ "text": r#"{"LIMIT":"42"}"# }]
+        }),
+    );
+
+    let valid = server.diagnostics(&arguments_uri, 2);
     assert_eq!(valid["params"]["diagnostics"], json!([]));
     server.shutdown();
 }

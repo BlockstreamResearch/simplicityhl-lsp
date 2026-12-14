@@ -402,9 +402,8 @@ impl LanguageServer for Backend {
 }
 
 fn is_witness(uri: &Uri) -> bool {
-    std::path::Path::new(uri.path().as_str())
-        .extension()
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("wit"))
+    uri.to_file_path()
+        .is_some_and(|path| crate::witness::is_witness_file(path.as_ref()))
 }
 
 impl Backend {
@@ -474,11 +473,8 @@ impl Backend {
         };
         let path = path_buf.as_ref();
 
-        // Check if this is a witness file
-        if path
-            .extension()
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("wit"))
-        {
+        // Check if this is a witness or arguments file
+        if crate::witness::is_witness_file(path) {
             self.on_change_witness(params).await;
             return;
         }
@@ -499,7 +495,7 @@ impl Backend {
         .await;
     }
 
-    /// Validate witness (.wit) files
+    /// Validate witness (`.wit` and `.args`) files
     async fn on_change_witness(&self, params: AnalysisInput) {
         // Parsing is input-dependent work. Keep it outside the global diagnostic gate and
         // workspace write lock; the generation check below safely discards stale results.
