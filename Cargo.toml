@@ -9,6 +9,7 @@ repository = "https://github.com/BlockstreamResearch/simplicityhl-lsp"
 readme = "README.md"
 documentation = "https://docs.rs/simplicityhl-lsp"
 keywords = ["simplicity", "liquid", "bitcoin", "elements", "lsp"]
+exclude = ["/.github", "/assets", "/deny.toml", "/justfile", "/rbmt-version"]
 
 [dependencies]
 tokio = { version = "1.47.1", features = [
