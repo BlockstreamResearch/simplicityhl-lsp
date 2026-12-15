@@ -1,5 +1,8 @@
 # Contributing Guidelines
 
+Before opening an issue or a pull request, read the [strategy](docs/strategy.md): it says what belongs in
+the language server and what belongs in the compiler or the extension.
+
 ## Issues
 
 If you found a minor bug, are interested in a new feature, or just have any questions, please [open an issue](https://github.com/BlockstreamResearch/simplicityhl-lsp/issues/new/choose). For major bugs, please reach out to the team directly.
