@@ -6,7 +6,6 @@ rust-version = "1.91.0"
 description = "Language Server Protocol (LSP) server for SimplicityHL."
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/BlockstreamResearch/simplicityhl-lsp"
-homepage = "https://github.com/BlockstreamResearch/simplicityhl-lsp"
 readme = "README.md"
 documentation = "https://docs.rs/simplicityhl-lsp"
 keywords = ["simplicity", "liquid", "bitcoin", "elements", "lsp"]
