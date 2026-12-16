@@ -16,7 +16,7 @@ use crate::analysis::AnalysisSnapshot;
 use crate::config::Settings;
 use crate::navigation::FunctionIdentity;
 
-/// A temporary Simplex project with an empty `Simplex.toml`.
+/// A temporary Simplex project whose `Simplex.toml` enables imports.
 struct Project {
     temp: TempDir,
 }
@@ -33,7 +33,11 @@ struct ProjectFile {
 impl Project {
     fn new() -> Self {
         let temp = TempDir::new().expect("temp dir");
-        fs::write(temp.path().join("Simplex.toml"), "").expect("write manifest");
+        fs::write(
+            temp.path().join("Simplex.toml"),
+            "[build]\nunstable_features = ['imports']\n",
+        )
+        .expect("write manifest");
 
         Self { temp }
     }
@@ -55,15 +59,10 @@ impl Project {
     }
 
     fn analyze(&self, path: &Path, text: &str) -> AnalysisSnapshot {
-        let settings_with_imports = Settings::from_json(serde_json::json!({
-            "experimentalFeatures": { "imports": true }
-        }))
-        .expect("valid settings");
-
         AnalysisSnapshot::analyze(
             text,
             path,
-            &settings_with_imports,
+            &Settings::default(),
             &[self.temp.path().to_path_buf()],
         )
     }

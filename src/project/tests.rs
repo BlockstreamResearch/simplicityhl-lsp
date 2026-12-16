@@ -3,6 +3,8 @@ use tempfile::TempDir;
 
 use smplx_build::{ArtifactsResolver, CONFIG_FILENAME};
 
+use simplicityhl::UnstableFeature;
+
 use crate::config::{ManualDependency, ManualDependencyDetails, SimplexSettings, Target};
 
 use super::*;
@@ -194,7 +196,7 @@ fn manual_mapping_overrides_manifest_mapping() {
     write(&root.join("simf/main.simf"), "fn main() {}\n");
     write(
         &root.join("old_math/Simplex.toml"),
-        "[lib]\ntargets = ['elements']\n",
+        "[build]\nunstable_features = ['enums']\n[lib]\ntargets = ['elements']\n",
     );
     write(&root.join("old_math/simf/old.simf"), "pub fn old() {}\n");
     write(&root.join("new_math/new.simf"), "pub fn new() {}\n");
@@ -223,7 +225,10 @@ fn manual_mapping_overrides_manifest_mapping() {
         Some(fs::canonicalize(root.join("new_math")).unwrap().as_path())
     );
 
-    assert_eq!(context.target, Some(Target::Bitcoin));
+    let options = context.compiler_options.unwrap();
+
+    assert_eq!(options.target, Target::Bitcoin);
+    assert_eq!(options.unstable_features, Vec::new());
 }
 
 #[test]
@@ -252,6 +257,37 @@ fn source_override_is_used_as_the_dependency_context() {
     assert_eq!(
         context.dependencies[0].context,
         fs::canonicalize(root.join("contracts")).unwrap()
+    );
+}
+
+#[test]
+fn compiler_options_merge_the_features_of_every_dependency() {
+    let temp = TempDir::new().unwrap();
+    let root = temp.path();
+    write(
+        &root.join(CONFIG_FILENAME),
+        "[project]\ntarget = 'bitcoin'\n[build]\nunstable_features = ['imports']\n[dependencies]\nmath = { path = 'math' }\n",
+    );
+    write(&root.join("simf/main.simf"), "fn main() {}\n");
+    write(
+        &root.join("math/Simplex.toml"),
+        "[build]\nunstable_features = ['enums']\n",
+    );
+    write(&root.join("math/simf/ops.simf"), "pub fn add() {}\n");
+
+    let context = ProjectContext::discover(
+        &root.join("simf/main.simf"),
+        &ProjectSettings::default(),
+        &[root.to_path_buf()],
+    )
+    .unwrap();
+
+    let options = context.compiler_options.unwrap();
+
+    assert_eq!(options.target, Target::Bitcoin);
+    assert_eq!(
+        options.unstable_features,
+        [UnstableFeature::Imports, UnstableFeature::Enums]
     );
 }
 

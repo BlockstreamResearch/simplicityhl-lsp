@@ -33,10 +33,6 @@ defaults below are what the server uses when a client sends nothing.
 ```json
 {
   "simplicityhl": {
-    "experimentalFeatures": {
-      "imports": false,
-      "enums": false
-    },
     "project": {
       "simplex": {
         "enabled": true,
@@ -53,18 +49,10 @@ defaults below are what the server uses when a client sends nothing.
 }
 ```
 
-- `experimentalFeatures.imports` enables the compiler's unstable `use` / `mod` / `pub`
-  syntax. It is off by default because the feature is unstable in the compiler itself.
-- `experimentalFeatures.enums` enables enum declarations and enum match patterns,
-  likewise unstable in the compiler.
-- `target` is the chain the program is checked for, the same as `simc --target`:
-  `elements`, `bitcoin`, or `core`. It defaults to `elements`, like `simc` and Simplex.
-  It applies only without a `Simplex.toml`, whose `[project] target` wins.
-- `project.simplex.enabled` looks for the nearest `Simplex.toml` in the file's ancestors
-  and honours its `[project] target`, `build.src_dir` and `[dependencies]`, resolving path
-  dependencies recursively and locating installed git dependencies under `deps/`. Like
-  `simplex`, it only reads a file named exactly `Simplex.toml`, and rejects a dependency
-  whose `[lib] targets` lacks the project's target.
+- `target` is the chain to check for when there is no `Simplex.toml`: `elements` (the
+  default), `bitcoin` or `core`, the same as `simc --target`.
+- `project.simplex.enabled` reads the nearest `Simplex.toml` above each file, like
+  `simplex`. See [Simplex.toml](#simplextoml).
 - `project.simplex.manifestPath` pins an explicit manifest instead of searching. Relative
   values resolve from the containing workspace folder. A path that does not exist is
   reported as a diagnostic rather than silently ignored.
@@ -92,6 +80,19 @@ defaults below are what the server uses when a client sends nothing.
 Configuration changes take effect immediately: the server re-analyses open documents on
 `workspace/didChangeConfiguration`, on workspace-folder changes, and when a watched
 `.simf` file or Simplex manifest changes on disk.
+
+### Simplex.toml
+
+The server checks each file the way `simplex build` checks its package:
+
+- `[project] target`: the chain to check for. Every dependency's `[lib] targets` must include it.
+- `[build] src_dir`: the package root for `crate::` imports.
+- `[build] unstable_features`: the features to enable, merged over the project and all its dependencies.
+- `[dependencies]`: path dependencies, resolved recursively, and git dependencies installed under `deps/`.
+
+Without a `Simplex.toml`, the `target` setting applies and every unstable feature is
+enabled. This is for editor checks only: `simc` still needs them on the command line,
+e.g. `simc -Z imports -Z enums main.simf`.
 
 ## Installation
 
@@ -123,7 +124,6 @@ vim.lsp.config["simplicityhl-lsp"] = {
   filetypes = { "simf" },
   settings = {
     simplicityhl = {
-      experimentalFeatures = { imports = true, enums = false },
       project = { simplex = { enabled = true, manifestPath = "" } },
     },
   },

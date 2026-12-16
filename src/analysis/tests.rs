@@ -118,7 +118,7 @@ fn transiently_missing_dependency_source_is_a_root_diagnostic() {
 
     fs::write(
         root.join("Simplex.toml"),
-        "[dependencies]\nlibrary = { path = 'vendor/library' }\n",
+        "[build]\nunstable_features = ['imports']\n[dependencies]\nlibrary = { path = 'vendor/library' }\n",
     )
     .unwrap();
     fs::write(root.join("vendor/library/Simplex.toml"), "").unwrap();
@@ -132,10 +132,7 @@ fn transiently_missing_dependency_source_is_a_root_diagnostic() {
     let source = "use library::ops::verify;\nfn main() { verify(); }\n";
     fs::write(&path, source).unwrap();
 
-    let settings = Settings::from_json(serde_json::json!({
-        "experimentalFeatures": { "imports": true }
-    }))
-    .unwrap();
+    let settings = Settings::default();
     let roots = [root.to_path_buf()];
 
     let initial = AnalysisSnapshot::analyze(source, &path, &settings, &roots);
@@ -233,11 +230,12 @@ fn library_without_main_keeps_definition_metadata() {
 fn nested_main_does_not_conflict_with_the_synthetic_entry_point() {
     let source = "mod nested { fn main() {} }\n";
     let (temp, path) = temp_project(source);
-    let settings = Settings::from_json(serde_json::json!({
-        "experimentalFeatures": { "imports": true }
-    }))
+    fs::write(
+        temp.path().join(CONFIG_FILENAME),
+        "[build]\nunstable_features = ['imports']\n",
+    )
     .unwrap();
-    let snapshot = analyze_in(&temp, &path, source, &settings);
+    let snapshot = analyze_in(&temp, &path, source, &Settings::default());
 
     assert!(!snapshot.compiler_diagnostics.iter().any(|diagnostic| {
         matches!(
@@ -253,7 +251,7 @@ fn nested_main_does_not_conflict_with_the_synthetic_entry_point() {
 }
 
 #[test]
-fn enum_analysis_respects_the_feature_setting() {
+fn enum_analysis_respects_the_manifest_features() {
     let source = "enum Choice { Yes, No, }\nfn main() {}\n";
     let (temp, path) = temp_project(source);
     let disabled = analyze_in(&temp, &path, source, &Settings::default());
@@ -266,12 +264,51 @@ fn enum_analysis_respects_the_feature_setting() {
         )
     }));
 
-    let settings = Settings::from_json(serde_json::json!({
-        "experimentalFeatures": { "imports": false, "enums": true }
-    }))
+    fs::write(
+        temp.path().join(CONFIG_FILENAME),
+        "[build]\nunstable_features = ['enums']\n",
+    )
     .unwrap();
-    let enabled = analyze_in(&temp, &path, source, &settings);
+    let enabled = analyze_in(&temp, &path, source, &Settings::default());
     assert!(enabled.compiler_diagnostics.is_empty());
+}
+
+#[test]
+fn file_without_a_manifest_enables_every_unstable_feature() {
+    let temp = TempDir::new().unwrap();
+    let source = "enum Choice { Yes, No, }\nfn main() {}\n";
+    let path = temp.path().join("main.simf");
+    fs::write(&path, source).unwrap();
+
+    let snapshot = analyze_in(&temp, &path, source, &Settings::default());
+
+    assert!(snapshot.compiler_diagnostics.is_empty());
+}
+
+#[test]
+fn dependency_file_uses_its_own_manifest() {
+    let (temp, _) = temp_project("fn main() {}\n");
+    fs::write(
+        temp.path().join(CONFIG_FILENAME),
+        "[build]\nunstable_features = ['imports']\n[dependencies]\nfacade = { path = 'facade' }\n",
+    )
+    .unwrap();
+    fs::create_dir_all(temp.path().join("facade/simf")).unwrap();
+    fs::write(temp.path().join("facade").join(CONFIG_FILENAME), "").unwrap();
+
+    // Like `simplex build` in `facade`: the root's `imports` doesn't apply.
+    let source = "pub use crate::ops::hash;\n";
+    let path = temp.path().join("facade/simf/smth.simf");
+    let snapshot = analyze_in(&temp, &path, source, &Settings::default());
+
+    assert!(snapshot.compiler_diagnostics.iter().any(|diagnostic| {
+        matches!(
+            diagnostic.error(),
+            CompilerError::UnstableFeature {
+                feature: simplicityhl::UnstableFeature::Imports
+            }
+        )
+    }));
 }
 
 #[test]
@@ -334,7 +371,7 @@ fn manifest_dependency_and_custom_source_directory_are_resolved() {
     };
     write(
         root.join("Simplex.toml"),
-        "[build]\nsrc_dir = 'contracts'\n[dependencies]\nmath = { path = 'vendor/math' }\n",
+        "[build]\nsrc_dir = 'contracts'\nunstable_features = ['imports']\n[dependencies]\nmath = { path = 'vendor/math' }\n",
     );
     write(root.join("vendor/math/Simplex.toml"), "");
     write(
@@ -346,10 +383,7 @@ fn manifest_dependency_and_custom_source_directory_are_resolved() {
     let path = root.join("contracts/main.simf");
     write(path.clone(), source);
 
-    let settings = Settings::from_json(serde_json::json!({
-        "experimentalFeatures": { "imports": true }
-    }))
-    .unwrap();
+    let settings = Settings::default();
     let snapshot = AnalysisSnapshot::analyze(source, &path, &settings, &[root.to_path_buf()]);
     assert!(
         snapshot.compiler_diagnostics.is_empty(),
@@ -363,7 +397,11 @@ fn manifest_dependency_and_custom_source_directory_are_resolved() {
 fn duplicate_imported_mains_point_to_distinct_direct_and_transitive_uses() {
     let temp = TempDir::new().unwrap();
     let root = temp.path();
-    fs::write(root.join("Simplex.toml"), "").unwrap();
+    fs::write(
+        root.join("Simplex.toml"),
+        "[build]\nunstable_features = ['imports']\n",
+    )
+    .unwrap();
     fs::create_dir(root.join("simf")).unwrap();
     fs::write(
         root.join("simf/first.simf"),
@@ -387,10 +425,7 @@ fn duplicate_imported_mains_point_to_distinct_direct_and_transitive_uses() {
     let path = root.join("simf/main.simf");
 
     fs::write(&path, &source).unwrap();
-    let settings = Settings::from_json(serde_json::json!({
-        "experimentalFeatures": { "imports": true }
-    }))
-    .unwrap();
+    let settings = Settings::default();
 
     let snapshot = AnalysisSnapshot::analyze(&source, &path, &settings, &[root.to_path_buf()]);
     let diagnostic = snapshot
@@ -447,7 +482,7 @@ fn parse_program(
     let parsed = parse::Program::parse_from_str_with_errors(
         0,
         source,
-        &settings.unstable_features(),
+        &settings.compiler_options(None).unstable_features(),
         &mut syntax_diagnostics,
     )
     .is_some();
@@ -461,7 +496,11 @@ fn parse_program(
 fn duplicate_imported_main_points_to_the_import() {
     let temp = TempDir::new().expect("temp dir");
     let root = temp.path();
-    fs::write(root.join("Simplex.toml"), "").expect("write manifest");
+    fs::write(
+        root.join("Simplex.toml"),
+        "[build]\nunstable_features = ['imports']\n",
+    )
+    .expect("write manifest");
     fs::create_dir(root.join("simf")).expect("create source dir");
     fs::write(
         root.join("simf/library.simf"),
@@ -473,10 +512,7 @@ fn duplicate_imported_main_points_to_the_import() {
     let source = format!("{import}\nfn main() {{}}\n");
     let path = root.join("simf/main.simf");
     fs::write(&path, &source).expect("write entry file");
-    let settings = Settings::from_json(serde_json::json!({
-        "experimentalFeatures": { "imports": true }
-    }))
-    .expect("valid settings");
+    let settings = Settings::default();
 
     let (errors, _) = parse_program(&source, &path, &settings, &[root.to_path_buf()]);
     let duplicate_main = errors

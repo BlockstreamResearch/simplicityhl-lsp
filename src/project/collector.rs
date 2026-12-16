@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 
+use simplicityhl::UnstableFeature;
 use smplx_build::config::{Dependency, DEFAULT_DEPENDENCY_DIR};
 use smplx_build::error::BuildError;
 use smplx_build::{ArtifactsResolver, TargetKind};
@@ -15,6 +16,8 @@ pub(super) struct ProjectCollector {
     /// The project's target, which every dependency must support.
     target: TargetKind,
     visited: HashSet<PathBuf>,
+    /// The unstable features of the project and of every dependency visited so far.
+    pub(super) unstable_features: Vec<UnstableFeature>,
     pub(super) mappings: BTreeMap<(PathBuf, String), PathBuf>,
     pub(super) package_roots: HashSet<PathBuf>,
 }
@@ -27,6 +30,9 @@ impl ProjectCollector {
                 .map(|config| config.project.target)
                 .unwrap_or_default(),
             visited: HashSet::new(),
+            unstable_features: root_config
+                .map(|config| config.build.unstable_features.clone())
+                .unwrap_or_default(),
             mappings: BTreeMap::new(),
             package_roots: HashSet::new(),
         }
@@ -91,6 +97,8 @@ impl ProjectCollector {
             self.package_roots.insert(dependency_source.clone());
 
             if self.visited.insert(dependency_root.clone()) {
+                self.unstable_features
+                    .extend_from_slice(&dependency_config.build.unstable_features);
                 self.collect(&dependency_config, &dependency_root, &dependency_source)?;
             }
         }

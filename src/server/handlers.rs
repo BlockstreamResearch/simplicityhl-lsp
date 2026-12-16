@@ -17,6 +17,7 @@ use tower_lsp_server::lsp_types::{
 };
 use tower_lsp_server::{LanguageServer, UriExt};
 
+use simplicityhl::UnstableFeature;
 use smplx_build::CONFIG_FILENAME;
 
 use crate::analysis::AnalysisSnapshot;
@@ -433,20 +434,23 @@ impl Backend {
         context: &ImportCompletionContext,
     ) -> Option<Vec<CompletionItem>> {
         let path = uri.to_file_path()?;
-        let (project_settings, workspace_roots, features) = {
+        let (settings, workspace_roots) = {
             let config = self.config.read().await;
-            if !config.settings.experimental_features.imports {
-                return None;
-            }
-            (
-                config.settings.project.clone(),
-                config.workspace_roots.clone(),
-                config.settings.unstable_features(),
-            )
+            (config.settings.clone(), config.workspace_roots.clone())
         };
 
+        let project = ProjectContext::discover(path.as_ref(), &settings.project, &workspace_roots);
+        let options = settings.compiler_options(project.as_ref().ok());
+        if !options
+            .unstable_features
+            .contains(&UnstableFeature::Imports)
+        {
+            return None;
+        }
+
+        let features = options.unstable_features();
         Some(
-            ProjectContext::discover(path.as_ref(), &project_settings, &workspace_roots)
+            project
                 .map(|project| {
                     imports::complete_import(context, source, path.as_ref(), &project, &features)
                 })

@@ -14,7 +14,7 @@ use simplicityhl::error::{
 };
 use simplicityhl::parse::ParseFromStrWithErrors;
 use simplicityhl::source::CanonSourceFile;
-use simplicityhl::{parse, TemplateAst};
+use simplicityhl::{parse, TemplateAst, UnstableFeature};
 use tower_lsp_server::lsp_types::Uri;
 use tower_lsp_server::UriExt;
 
@@ -22,7 +22,7 @@ pub(crate) use resolution::use_items;
 pub use sources::{Functions, SourceSet};
 
 use self::resolution::collect_use_declarations;
-use crate::config::{Settings, Target};
+use crate::config::{CompilerOptions, Settings, Target};
 use crate::project::ProjectContext;
 use crate::text::{get_comments_from_lines, offset_to_position};
 
@@ -85,14 +85,18 @@ impl AnalysisSnapshot {
         settings: &Settings,
         workspace_roots: &[PathBuf],
     ) -> Self {
-        let unstable_features = settings.unstable_features();
         let project = ProjectContext::discover(path, &settings.project, workspace_roots);
-        let target = match &project {
-            Ok(project) => project.target,
-            Err(_) => ProjectContext::target(path, &settings.project, workspace_roots),
-        }
-        .unwrap_or(settings.target);
-
+        let options = match &project {
+            Ok(project) => settings.compiler_options(Some(project)),
+            // Without the project, its features are unknown: allow them all,
+            // so the project error is reported instead of a feature error.
+            Err(_) => CompilerOptions {
+                target: ProjectContext::target(path, &settings.project, workspace_roots)
+                    .unwrap_or(settings.target),
+                unstable_features: UnstableFeature::ALL.to_vec(),
+            },
+        };
+        let unstable_features = options.unstable_features();
         let mut diagnostics = DiagnosticManager::new();
         let shared_text: Arc<str> = Arc::from(text);
         let source_file = simplicityhl::source::SourceFile::new(path, Arc::clone(&shared_text));
@@ -105,13 +109,13 @@ impl AnalysisSnapshot {
             &mut diagnostics,
         ) else {
             let mut snapshot = Self::new(root_uri, Rope::from_str(text));
-            snapshot.target = target;
+            snapshot.target = options.target;
             snapshot.compiler_diagnostics = diagnostics.diagnostics().to_vec();
             return snapshot;
         };
 
         let mut snapshot = Self::from_program(&program, shared_text.as_ref(), path);
-        snapshot.target = target;
+        snapshot.target = options.target;
         let dependencies = match project.and_then(|project| project.dependency_map(path)) {
             Ok(dependencies) => dependencies,
             Err(error) => return snapshot.stopped(diagnostics, error.to_string()),
@@ -129,7 +133,7 @@ impl AnalysisSnapshot {
             analysis_source,
             &dependencies,
             &unstable_features,
-            target.jet_hinter(),
+            options.target.jet_hinter(),
         ) {
             Ok(template_ast) => {
                 snapshot.populate_visible_functions(&template_ast);

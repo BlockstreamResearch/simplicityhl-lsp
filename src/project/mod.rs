@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use simplicityhl::source::CanonPath;
 use smplx_build::ProjectConfig;
 
-use crate::config::{ProjectSettings, Target};
+use crate::config::{CompilerOptions, ProjectSettings, Target};
 
 use self::collector::ProjectCollector;
 pub use self::error::ProjectError;
@@ -30,7 +30,7 @@ pub struct ProjectContext {
     pub dependencies: Vec<DependencyMapping>,
     pub package_roots: Vec<PathBuf>,
     /// `None` without a `Simplex.toml`.
-    pub target: Option<Target>,
+    pub compiler_options: Option<CompilerOptions>,
 }
 
 impl ProjectContext {
@@ -92,7 +92,10 @@ impl ProjectContext {
                 .then_with(|| a.alias.cmp(&b.alias))
         });
 
-        let target = root_config.map(|config| config.project.target.into());
+        let compiler_options = root_config.map(|config| CompilerOptions {
+            target: config.project.target.into(),
+            unstable_features: collector.unstable_features,
+        });
 
         let mut package_roots = collector.package_roots.into_iter().collect::<Vec<_>>();
         package_roots.sort_by_key(|path| std::cmp::Reverse(path.as_os_str().len()));
@@ -101,7 +104,7 @@ impl ProjectContext {
             source_root,
             dependencies,
             package_roots,
-            target,
+            compiler_options,
         })
     }
 

@@ -65,11 +65,6 @@ fn incomplete_import_completion_survives_parse_failure_and_respects_the_feature_
     let root = TempDir::new().expect("workspace");
     fs::create_dir_all(root.path().join("simf")).expect("root source directory");
     fs::create_dir_all(root.path().join("deps/merkle/simf")).expect("dependency source directory");
-    fs::write(
-        root.path().join("Simplex.toml"),
-        "[dependencies]\nmerkle = { path = 'deps/merkle' }\n",
-    )
-    .expect("root manifest");
     fs::write(root.path().join("deps/merkle/Simplex.toml"), "").expect("dependency manifest");
     let dependency = root.path().join("deps/merkle/simf/tree.simf");
     fs::write(&dependency, "pub fn root() {}\n").expect("dependency source");
@@ -81,9 +76,14 @@ fn incomplete_import_completion_survives_parse_failure_and_respects_the_feature_
     let document_uri = file_uri(&root_path);
     let position = source.encode_utf16().count();
 
-    let request_completion = |initialization_options: Value| {
+    let request_completion = |features: &str| {
+        fs::write(
+            root.path().join("Simplex.toml"),
+            format!("[build]\nunstable_features = [{features}]\n[dependencies]\nmerkle = {{ path = 'deps/merkle' }}\n"),
+        )
+        .expect("root manifest");
         let mut server = LspProcess::spawn();
-        server.initialize(&root_uri, &initialization_options);
+        server.initialize(&root_uri, &json!({}));
         server.notify(
             "textDocument/didOpen",
             &json!({
@@ -108,13 +108,13 @@ fn incomplete_import_completion_survives_parse_failure_and_respects_the_feature_
         response
     };
 
-    let disabled = request_completion(json!({}));
+    let disabled = request_completion("");
+
     assert!(disabled["error"].is_null(), "{disabled}");
     assert!(disabled["result"].is_null(), "{disabled}");
 
-    let enabled = request_completion(
-        json!({ "simplicityhl": { "experimentalFeatures": { "imports": true } } }),
-    );
+    let enabled = request_completion("'imports'");
+
     assert_eq!(
         enabled["result"],
         json!([{
@@ -250,7 +250,7 @@ fn definition_resolves_imports_and_calls_across_non_crate_reexports_over_stdio()
     fs::create_dir_all(root.path().join("deps/leaf/simf")).expect("leaf source directory");
     fs::write(
         root.path().join("Simplex.toml"),
-        "[dependencies]\nmerkle = { path = 'deps/merkle' }\nfacade = { path = 'deps/facade' }\n",
+        "[build]\nunstable_features = ['imports']\n[dependencies]\nmerkle = { path = 'deps/merkle' }\nfacade = { path = 'deps/facade' }\n",
     )
     .expect("root manifest");
     fs::write(root.path().join("deps/merkle/Simplex.toml"), "").expect("dependency manifest");
@@ -277,10 +277,7 @@ fn definition_resolves_imports_and_calls_across_non_crate_reexports_over_stdio()
     let merkle_uri = file_uri(&fs::canonicalize(merkle).expect("canonical merkle source"));
     let leaf_uri = file_uri(&fs::canonicalize(leaf).expect("canonical leaf source"));
     let mut server = LspProcess::spawn();
-    server.initialize(
-        &root_uri,
-        &json!({ "simplicityhl": { "experimentalFeatures": { "imports": true } } }),
-    );
+    server.initialize(&root_uri, &json!({}));
     server.notify(
         "textDocument/didOpen",
         &json!({
