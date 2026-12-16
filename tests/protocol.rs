@@ -2,10 +2,10 @@ mod support;
 
 use std::fs;
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use tempfile::TempDir;
 
-use support::{file_uri, LspProcess};
+use support::{LspProcess, file_uri};
 
 #[test]
 fn initialize_response_matches_the_public_protocol_fixture() {
@@ -42,11 +42,13 @@ fn witness_diagnostics_follow_document_versions_over_stdio() {
         }),
     );
     let invalid = server.diagnostics(&witness_uri, 1);
-    assert!(invalid["params"]["diagnostics"]
-        .as_array()
-        .is_some_and(|items| items.iter().any(|item| item["message"]
-            .as_str()
-            .is_some_and(|message| message.contains("missing required 'type'")))));
+    assert!(
+        invalid["params"]["diagnostics"]
+            .as_array()
+            .is_some_and(|items| items.iter().any(|item| item["message"]
+                .as_str()
+                .is_some_and(|message| message.contains("missing required 'type'"))))
+    );
 
     server.notify(
         "textDocument/didChange",

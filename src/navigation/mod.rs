@@ -10,7 +10,7 @@ use simplicityhl::parse::CallName;
 use simplicityhl::{error, lexer, parse};
 use tower_lsp_server::lsp_types::{self, GotoDefinitionResponse, Location, Position, Range, Uri};
 
-use crate::analysis::{use_items, AnalysisSnapshot};
+use crate::analysis::{AnalysisSnapshot, use_items};
 use crate::error::LspError;
 use crate::text::{get_call_span, offset_to_position, span_contains, span_to_positions};
 
@@ -108,11 +108,10 @@ impl AnalysisSnapshot {
         let name_span = tokens
             .windows(2)
             .find_map(|pair| match pair {
-                [(lexer::Token::Fn, _), (lexer::Token::Ident(ident), ident_span)]
-                    if *ident == name.as_str() =>
-                {
-                    Some(*ident_span)
-                }
+                [
+                    (lexer::Token::Fn, _),
+                    (lexer::Token::Ident(ident), ident_span),
+                ] if *ident == name.as_str() => Some(*ident_span),
                 _ => None,
             })
             .ok_or_else(|| {

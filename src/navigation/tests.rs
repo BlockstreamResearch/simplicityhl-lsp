@@ -71,9 +71,11 @@ fn grouped_items_and_aliases_resolve_to_imported_definitions() {
     }
 
     let module = source.find("math").unwrap() + 1;
-    assert!(snapshot
-        .find_imported_function(Span::new(0, module..module))
-        .is_none());
+    assert!(
+        snapshot
+            .find_imported_function(Span::new(0, module..module))
+            .is_none()
+    );
 }
 
 #[test]

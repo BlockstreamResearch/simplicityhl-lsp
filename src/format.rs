@@ -101,7 +101,7 @@ fn run(
                 return Err(FormatError::Spawn {
                     binary: binary.clone(),
                     source,
-                })
+                });
             }
         };
 

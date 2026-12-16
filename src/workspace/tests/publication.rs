@@ -1,4 +1,4 @@
-use super::{finish, open, store, update_for, Project};
+use super::{Project, finish, open, store, update_for};
 use crate::workspace::WorkspaceState;
 
 #[test]
@@ -53,9 +53,11 @@ fn pending_open_buffer_analysis_suppresses_cross_root_republication() {
         .begin_change(&root.uri, &root.source, Some(2))
         .expect("root change");
     let cross_root_updates = finish(&mut state, &project, &root_change).expect("root reanalysis");
-    assert!(!cross_root_updates
-        .iter()
-        .any(|update| update.uri == dependency.uri));
+    assert!(
+        !cross_root_updates
+            .iter()
+            .any(|update| update.uri == dependency.uri)
+    );
 
     let current = finish(&mut state, &project, &pending).expect("current dependency analysis");
     let dependency_update = update_for(&current, &dependency.uri);

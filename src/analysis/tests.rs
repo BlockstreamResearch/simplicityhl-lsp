@@ -1,7 +1,7 @@
 use std::fs;
 
-use simplicityhl::error::Location as CompilerLocation;
 use simplicityhl::UnstableFeatures;
+use simplicityhl::error::Location as CompilerLocation;
 use smplx_build::CONFIG_FILENAME;
 use tempfile::TempDir;
 
@@ -40,10 +40,12 @@ fn parse_failure_retains_the_exact_root_source() {
     assert_eq!(snapshot.sources.len(), 1);
     assert_eq!(snapshot.sources[0].uri, expected_uri);
     assert_eq!(snapshot.sources[0].text.to_string(), source);
-    assert!(snapshot
-        .compiler_diagnostics
-        .iter()
-        .any(|diagnostic| matches!(diagnostic.error(), CompilerError::Syntax { .. })));
+    assert!(
+        snapshot
+            .compiler_diagnostics
+            .iter()
+            .any(|diagnostic| matches!(diagnostic.error(), CompilerError::Syntax { .. }))
+    );
 }
 
 #[test]
@@ -458,12 +460,11 @@ fn missing_configured_manifest_is_an_analysis_diagnostic() {
     settings.project.simplex.manifest_path = "nowhere/Simplex.toml".to_string();
     let snapshot = analyze_in(&temp, &path, source, &settings);
 
-    assert!(snapshot
-        .compiler_diagnostics
-        .iter()
-        .any(|diagnostic| diagnostic
+    assert!(snapshot.compiler_diagnostics.iter().any(|diagnostic| {
+        diagnostic
             .to_string()
-            .contains("Simplex manifest was not found")));
+            .contains("Simplex manifest was not found")
+    }));
 }
 
 fn invalid_program_on_parsing() -> &'static str {

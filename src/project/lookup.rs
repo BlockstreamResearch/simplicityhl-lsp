@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 use simplicityhl::resolution::{DependencyMap, DependencyMapBuilder};
 
-use super::{to_canon, DependencyMapping, ProjectContext, ProjectError};
+use super::{DependencyMapping, ProjectContext, ProjectError, to_canon};
 
 impl ProjectContext {
     pub fn dependency_map(&self, document_path: &Path) -> Result<DependencyMap, ProjectError> {
@@ -35,7 +35,7 @@ impl ProjectContext {
     fn visible_mappings<'a>(
         &'a self,
         document_path: &Path,
-    ) -> impl Iterator<Item = &'a DependencyMapping> + 'a {
+    ) -> impl Iterator<Item = &'a DependencyMapping> + use<'a> {
         let canonical_document =
             fs::canonicalize(document_path).unwrap_or_else(|_| document_path.to_path_buf());
 

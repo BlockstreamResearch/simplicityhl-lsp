@@ -4,8 +4,8 @@ use std::ops::Index;
 use ropey::Rope;
 use simplicityhl::driver::SourceMap;
 use simplicityhl::parse;
-use tower_lsp_server::lsp_types::Uri;
 use tower_lsp_server::UriExt;
+use tower_lsp_server::lsp_types::Uri;
 
 use super::AnalysisSnapshot;
 

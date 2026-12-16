@@ -15,8 +15,8 @@ use tower_lsp_server::lsp_types::{
     CompletionItem, CompletionItemKind, Documentation, InsertTextFormat, MarkupContent, MarkupKind,
 };
 
-use tokens::parse;
 use tokens::CompletionType;
+use tokens::parse;
 
 /// Build and provide [`CompletionItem`] for jets and builtin functions.
 #[derive(Debug)]
@@ -194,9 +194,9 @@ fn type_cast_completion(to: &str, from: &str) -> CompletionItem {
 #[cfg(test)]
 mod tests {
     use super::CompletionProvider;
+    use simplicityhl::UnstableFeatures;
     use simplicityhl::error::DiagnosticManager;
     use simplicityhl::parse::{Item, ParseFromStrWithErrors, Program};
-    use simplicityhl::UnstableFeatures;
 
     use crate::config::Target;
 

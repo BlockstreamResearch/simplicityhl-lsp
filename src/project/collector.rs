@@ -2,14 +2,14 @@ use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use simplicityhl::UnstableFeature;
-use smplx_build::config::{Dependency, DEFAULT_DEPENDENCY_DIR};
+use smplx_build::config::{DEFAULT_DEPENDENCY_DIR, Dependency};
 use smplx_build::error::BuildError;
 use smplx_build::{ArtifactsResolver, TargetKind};
 
 use crate::config::ManualDependency;
 
-use super::manifest::{load_manifest, manifest_in, SimplexConfig};
-use super::{canonicalize, resolve_existing, to_canon, ProjectError};
+use super::manifest::{SimplexConfig, load_manifest, manifest_in};
+use super::{ProjectError, canonicalize, resolve_existing, to_canon};
 
 pub(super) struct ProjectCollector {
     install_root: PathBuf,

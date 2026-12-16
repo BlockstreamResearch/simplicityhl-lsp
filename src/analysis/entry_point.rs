@@ -1,6 +1,7 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
+use simplicityhl::UnstableFeatures;
 use simplicityhl::driver::SourceMap;
 use simplicityhl::error::{
     Diagnostic as CompilerDiagnostic, DiagnosticManager, Error as CompilerError,
@@ -9,7 +10,6 @@ use simplicityhl::error::{
 use simplicityhl::parse::{self, ParseFromStrWithErrors};
 use simplicityhl::resolution::DependencyMap;
 use simplicityhl::source::CanonSourceFile;
-use simplicityhl::UnstableFeatures;
 
 pub(super) fn compiler_source(
     program: &parse::Program,

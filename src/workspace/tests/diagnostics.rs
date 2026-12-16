@@ -1,8 +1,8 @@
+use simplicityhl::UnstableFeatures;
 use simplicityhl::error::{
     Diagnostic as CompilerDiagnostic, DiagnosticManager, Error as CompilerError, Span,
 };
 use simplicityhl::parse::{self, ParseFromStrWithErrors};
-use simplicityhl::UnstableFeatures;
 use tower_lsp_server::lsp_types::{Position, Range};
 
 use super::Project;
@@ -55,15 +55,17 @@ fn cross_file_secondary_labels_notes_and_help_are_preserved() {
         .file_id;
     assert_ne!(imported_file_id, 0);
 
-    snapshot.compiler_diagnostics = vec![CompilerDiagnostic::new(
-        CompilerError::CannotParse {
-            msg: "primary".to_string(),
-        },
-        Span::new(0, 0..3),
-    )
-    .with_secondary(Span::new(imported_file_id, 7..13), "secondary")
-    .with_note("context")
-    .with_help("fix it")];
+    snapshot.compiler_diagnostics = vec![
+        CompilerDiagnostic::new(
+            CompilerError::CannotParse {
+                msg: "primary".to_string(),
+            },
+            Span::new(0, 0..3),
+        )
+        .with_secondary(Span::new(imported_file_id, 7..13), "secondary")
+        .with_note("context")
+        .with_help("fix it"),
+    ];
 
     let bundle = DiagnosticBundle::from_snapshot(&snapshot);
     let published = &bundle

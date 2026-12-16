@@ -14,9 +14,9 @@ use simplicityhl::error::{
 };
 use simplicityhl::parse::ParseFromStrWithErrors;
 use simplicityhl::source::CanonSourceFile;
-use simplicityhl::{parse, TemplateAst, UnstableFeature};
-use tower_lsp_server::lsp_types::Uri;
+use simplicityhl::{TemplateAst, UnstableFeature, parse};
 use tower_lsp_server::UriExt;
+use tower_lsp_server::lsp_types::Uri;
 
 pub(crate) use resolution::use_items;
 pub use sources::{Functions, SourceSet};

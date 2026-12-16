@@ -137,13 +137,13 @@ fn call_spans(call: &parse::Call, tokens: &simplicityhl::lexer::Tokens<'_>) -> V
                         (Span::new(span.file_id, span.start + 5..span.end), function),
                     ]
                 })
-                .unwrap_or_default()
+                .unwrap_or_default();
         }
         parse::CallName::Assert | parse::CallName::Panic | parse::CallName::Debug => {
             return token_at_start
                 .filter(|(token, _)| matches!(token, Token::Macro(_)))
                 .map(|(_, span)| vec![(*span, function)])
-                .unwrap_or_default()
+                .unwrap_or_default();
         }
         parse::CallName::Custom(name) => (name.as_str(), true, None),
         parse::CallName::Fold(name, _) => ("fold", true, Some(name.as_str())),
@@ -201,9 +201,9 @@ fn encode(mut tokens: Vec<RawToken>) -> Vec<SemanticToken> {
 #[cfg(test)]
 mod tests {
     use ropey::Rope;
+    use simplicityhl::UnstableFeatures;
     use simplicityhl::error::DiagnosticManager;
     use simplicityhl::parse::ParseFromStrWithErrors;
-    use simplicityhl::UnstableFeatures;
 
     use super::*;
     use crate::text::offset_to_position;
