@@ -4,6 +4,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use simplicityhl::ast::{BitcoinJetHinter, CoreJetHinter, ElementsJetHinter, JetHinter};
 use simplicityhl::{UnstableFeature, UnstableFeatures};
+use smplx_build::TargetKind;
 
 /// The chain a program is checked for, named as `simc --target` names it.
 // TODO: move this into a CLI module of the SimplicityHL library.
@@ -27,6 +28,15 @@ impl Target {
     }
 }
 
+impl From<TargetKind> for Target {
+    fn from(target: TargetKind) -> Self {
+        match target {
+            TargetKind::Elements => Self::Elements,
+            TargetKind::Bitcoin => Self::Bitcoin,
+        }
+    }
+}
+
 /// Runtime configuration shared by every editor client.
 ///
 /// VS Code sends this object below the `simplicityhl` key, while other clients
@@ -41,7 +51,7 @@ pub struct Settings {
     pub formatter: FormatterSettings,
     /// Chain whose jets the program can call. Defaults to `elements`,
     /// like `simc --target` and Simplex.
-    // TODO: the target belongs in `Simplex.toml`.
+    /// Used only without a `Simplex.toml`, which sets `[project] target`.
     pub target: Target,
 }
 

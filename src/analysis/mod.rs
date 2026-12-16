@@ -86,6 +86,13 @@ impl AnalysisSnapshot {
         workspace_roots: &[PathBuf],
     ) -> Self {
         let unstable_features = settings.unstable_features();
+        let project = ProjectContext::discover(path, &settings.project, workspace_roots);
+        let target = match &project {
+            Ok(project) => project.target,
+            Err(_) => ProjectContext::target(path, &settings.project, workspace_roots),
+        }
+        .unwrap_or(settings.target);
+
         let mut diagnostics = DiagnosticManager::new();
         let shared_text: Arc<str> = Arc::from(text);
         let source_file = simplicityhl::source::SourceFile::new(path, Arc::clone(&shared_text));
@@ -98,16 +105,14 @@ impl AnalysisSnapshot {
             &mut diagnostics,
         ) else {
             let mut snapshot = Self::new(root_uri, Rope::from_str(text));
-            snapshot.target = settings.target;
+            snapshot.target = target;
             snapshot.compiler_diagnostics = diagnostics.diagnostics().to_vec();
             return snapshot;
         };
 
         let mut snapshot = Self::from_program(&program, shared_text.as_ref(), path);
-        snapshot.target = settings.target;
-        let dependencies = match ProjectContext::discover(path, &settings.project, workspace_roots)
-            .and_then(|project| project.dependency_map(path))
-        {
+        snapshot.target = target;
+        let dependencies = match project.and_then(|project| project.dependency_map(path)) {
             Ok(dependencies) => dependencies,
             Err(error) => return snapshot.stopped(diagnostics, error.to_string()),
         };
@@ -124,7 +129,7 @@ impl AnalysisSnapshot {
             analysis_source,
             &dependencies,
             &unstable_features,
-            settings.target.jet_hinter(),
+            target.jet_hinter(),
         ) {
             Ok(template_ast) => {
                 snapshot.populate_visible_functions(&template_ast);

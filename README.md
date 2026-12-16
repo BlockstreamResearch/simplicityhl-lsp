@@ -59,10 +59,12 @@ defaults below are what the server uses when a client sends nothing.
   likewise unstable in the compiler.
 - `target` is the chain the program is checked for, the same as `simc --target`:
   `elements`, `bitcoin`, or `core`. It defaults to `elements`, like `simc` and Simplex.
+  It applies only without a `Simplex.toml`, whose `[project] target` wins.
 - `project.simplex.enabled` looks for the nearest `Simplex.toml` in the file's ancestors
-  and honours its `build.src_dir` and `[dependencies]`, resolving path dependencies
-  recursively and locating installed git dependencies under `deps/`. Like `simplex`, it
-  only reads a file named exactly `Simplex.toml`.
+  and honours its `[project] target`, `build.src_dir` and `[dependencies]`, resolving path
+  dependencies recursively and locating installed git dependencies under `deps/`. Like
+  `simplex`, it only reads a file named exactly `Simplex.toml`, and rejects a dependency
+  whose `[lib] targets` lacks the project's target.
 - `project.simplex.manifestPath` pins an explicit manifest instead of searching. Relative
   values resolve from the containing workspace folder. A path that does not exist is
   reported as a diagnostic rather than silently ignored.

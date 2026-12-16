@@ -275,6 +275,42 @@ fn enum_analysis_respects_the_feature_setting() {
 }
 
 #[test]
+fn missing_dependency_keeps_the_manifest_target() {
+    let source = "fn main() {}\n";
+    let (temp, path) = temp_project(source);
+    fs::write(
+        temp.path().join(CONFIG_FILENAME),
+        "[project]\ntarget = 'bitcoin'\n[dependencies]\nmath = { path = 'missing' }\n",
+    )
+    .unwrap();
+
+    let snapshot = analyze_in(&temp, &path, source, &Settings::default());
+
+    assert_eq!(snapshot.target, Target::Bitcoin);
+    assert!(!snapshot.compiler_diagnostics.is_empty());
+}
+
+#[test]
+fn manifest_target_overrides_the_setting() {
+    let source = "fn main() { let _: u64 = jet::current_value(); }\n";
+    let (temp, path) = temp_project(source);
+    fs::write(
+        temp.path().join(CONFIG_FILENAME),
+        "[project]\ntarget = 'bitcoin'\n",
+    )
+    .unwrap();
+    let settings = Settings::from_json(serde_json::json!({ "target": "elements" })).unwrap();
+    let snapshot = analyze_in(&temp, &path, source, &settings);
+
+    assert_eq!(snapshot.target, Target::Bitcoin);
+    assert!(
+        snapshot.compiler_diagnostics.is_empty(),
+        "unexpected diagnostics: {:?}",
+        snapshot.compiler_diagnostics
+    );
+}
+
+#[test]
 fn invalid_ast_is_reported_without_discarding_the_snapshot() {
     let source = "fn add(a: u32, b: u32) -> u32 {}\nfn main() {}";
     let (temp, path) = temp_project(source);

@@ -3,7 +3,7 @@ use tempfile::TempDir;
 
 use smplx_build::{ArtifactsResolver, CONFIG_FILENAME};
 
-use crate::config::{ManualDependency, ManualDependencyDetails, SimplexSettings};
+use crate::config::{ManualDependency, ManualDependencyDetails, SimplexSettings, Target};
 
 use super::*;
 
@@ -164,21 +164,23 @@ fn invalid_manifest_is_reported_with_its_path() {
     let manifest = root.join(CONFIG_FILENAME);
     write(
         &manifest,
-        "[dependencies]\nstd = { git = 'https://example.com/std', rev = 'deadbeef', tag = 'v1' }\n",
+        "[project]\ntarget = 'bitcoin'\n[dependencies]\nstd = { git = 'https://example.com/std', rev = 'deadbeef', tag = 'v1' }\n",
     );
     write(&root.join("simf/main.simf"), "fn main() {}\n");
+    let document = root.join("simf/main.simf");
+    let roots = [root.to_path_buf()];
 
-    let error = ProjectContext::discover(
-        &root.join("simf/main.simf"),
-        &ProjectSettings::default(),
-        &[root.to_path_buf()],
-    )
-    .unwrap_err();
+    let error =
+        ProjectContext::discover(&document, &ProjectSettings::default(), &roots).unwrap_err();
 
     let ProjectError::Manifest { path, .. } = error else {
         panic!("expected a manifest error, got {error}");
     };
     assert_eq!(path, manifest);
+
+    let target = ProjectContext::target(&document, &ProjectSettings::default(), &roots);
+
+    assert_eq!(target, Some(Target::Bitcoin));
 }
 
 #[test]
@@ -187,10 +189,13 @@ fn manual_mapping_overrides_manifest_mapping() {
     let root = temp.path();
     write(
         &root.join(CONFIG_FILENAME),
-        "[dependencies]\nmath = { path = 'old_math' }\n",
+        "[project]\ntarget = 'bitcoin'\n[dependencies]\nmath = { path = 'old_math' }\n",
     );
     write(&root.join("simf/main.simf"), "fn main() {}\n");
-    write(&root.join("old_math/Simplex.toml"), "");
+    write(
+        &root.join("old_math/Simplex.toml"),
+        "[lib]\ntargets = ['elements']\n",
+    );
     write(&root.join("old_math/simf/old.simf"), "pub fn old() {}\n");
     write(&root.join("new_math/new.simf"), "pub fn new() {}\n");
 
@@ -217,6 +222,8 @@ fn manual_mapping_overrides_manifest_mapping() {
         context.import_root(&root.join("simf/main.simf"), "math"),
         Some(fs::canonicalize(root.join("new_math")).unwrap().as_path())
     );
+
+    assert_eq!(context.target, Some(Target::Bitcoin));
 }
 
 #[test]
@@ -245,6 +252,34 @@ fn source_override_is_used_as_the_dependency_context() {
     assert_eq!(
         context.dependencies[0].context,
         fs::canonicalize(root.join("contracts")).unwrap()
+    );
+}
+
+#[test]
+fn dependency_without_the_project_target_is_rejected() {
+    let temp = TempDir::new().unwrap();
+    let root = temp.path();
+    write(
+        &root.join(CONFIG_FILENAME),
+        "[project]\ntarget = 'bitcoin'\n[dependencies]\nmath = { path = 'math' }\n",
+    );
+    write(&root.join("simf/main.simf"), "fn main() {}\n");
+    write(
+        &root.join("math/Simplex.toml"),
+        "[lib]\ntargets = ['elements']\n",
+    );
+    write(&root.join("math/simf/ops.simf"), "pub fn add() {}\n");
+
+    let error = ProjectContext::discover(
+        &root.join("simf/main.simf"),
+        &ProjectSettings::default(),
+        &[root.to_path_buf()],
+    )
+    .unwrap_err();
+
+    assert_eq!(
+        error.to_string(),
+        "Dependency 'math' doesn't support the project's target `bitcoin`, only: elements"
     );
 }
 

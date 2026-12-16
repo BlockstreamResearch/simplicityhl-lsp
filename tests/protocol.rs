@@ -344,10 +344,9 @@ fn definition_resolves_imports_and_calls_across_non_crate_reexports_over_stdio()
 }
 
 #[test]
-fn target_change_reanalyzes_open_documents_and_switches_jet_docs() {
+fn target_setting_change_reanalyzes_open_documents_and_switches_jet_docs() {
     let root = TempDir::new().expect("workspace");
     fs::create_dir_all(root.path().join("simf")).expect("source directory");
-    fs::write(root.path().join("Simplex.toml"), "").expect("manifest");
 
     let source = "fn main() {\n    assert!(jet::le_64(1000, jet::current_value()));\n}\n";
     let path = root.path().join("simf/main.simf");

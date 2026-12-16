@@ -36,6 +36,8 @@ pub enum ProjectError {
         root: PathBuf,
         source_dir: PathBuf,
     },
+    #[error(transparent)]
+    Simplex(Box<BuildError>),
     #[error("Unable to build compiler dependency mappings: {0}")]
     Compiler(String),
 }

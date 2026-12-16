@@ -1,14 +1,16 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use smplx_build::{BuildConfig, DependencyConfig, CONFIG_FILENAME};
+use smplx_build::{BuildConfig, DependencyConfig, LibConfig, ProjectConfig, CONFIG_FILENAME};
 
 use crate::config::SimplexSettings;
 
 use super::ProjectError;
 
 pub(super) struct SimplexConfig {
+    pub(super) project: ProjectConfig,
     pub(super) build: BuildConfig,
+    pub(super) lib: LibConfig,
     pub(super) dependencies: DependencyConfig,
 }
 
@@ -20,7 +22,9 @@ pub(super) fn load_manifest(path: &Path) -> Result<SimplexConfig, ProjectError> 
     };
 
     Ok(SimplexConfig {
+        project: ProjectConfig::from_source(&text).map_err(invalid)?,
         build: BuildConfig::from_source(&text).map_err(invalid)?,
+        lib: LibConfig::from_source(&text).map_err(invalid)?,
         dependencies: DependencyConfig::from_source(&text).map_err(invalid)?,
     })
 }

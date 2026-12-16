@@ -9,8 +9,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use simplicityhl::source::CanonPath;
+use smplx_build::ProjectConfig;
 
-use crate::config::ProjectSettings;
+use crate::config::{ProjectSettings, Target};
 
 use self::collector::ProjectCollector;
 pub use self::error::ProjectError;
@@ -28,6 +29,8 @@ pub struct ProjectContext {
     pub source_root: PathBuf,
     pub dependencies: Vec<DependencyMapping>,
     pub package_roots: Vec<PathBuf>,
+    /// `None` without a `Simplex.toml`.
+    pub target: Option<Target>,
 }
 
 impl ProjectContext {
@@ -36,9 +39,7 @@ impl ProjectContext {
         settings: &ProjectSettings,
         workspace_roots: &[PathBuf],
     ) -> Result<Self, ProjectError> {
-        let workspace_root = containing_workspace(document_path, workspace_roots)
-            .or_else(|| document_path.parent().map(Path::to_path_buf))
-            .unwrap_or_else(|| PathBuf::from("."));
+        let workspace_root = workspace_root(document_path, workspace_roots);
 
         let manifest_path = locate_manifest(document_path, &settings.simplex, &workspace_root)?;
 
@@ -53,8 +54,6 @@ impl ProjectContext {
             (canonicalize_existing_ancestor(&workspace_root)?, None)
         };
 
-        // TODO: read the target from `Simplex.toml` here, once smplx-build has it;
-        // see `Settings::target`.
         let source_root = if !settings.source_directory.trim().is_empty() {
             resolve_existing(&project_root, &settings.source_directory)?
         } else if let Some(config) = &root_config {
@@ -65,14 +64,15 @@ impl ProjectContext {
             )?
         };
 
-        let mut collector = ProjectCollector::new(project_root.clone());
+        let mut collector = ProjectCollector::new(project_root.clone(), root_config.as_ref());
         collector.package_roots.insert(source_root.clone());
-        if let Some(config) = &root_config {
-            collector.collect(config, &project_root, &source_root)?;
-        }
 
         for (alias, dependency) in &settings.dependencies {
             collector.add_manual(&project_root, &source_root, alias, dependency)?;
+        }
+
+        if let Some(config) = &root_config {
+            collector.collect(config, &project_root, &source_root)?;
         }
 
         let mut dependencies = collector
@@ -92,6 +92,8 @@ impl ProjectContext {
                 .then_with(|| a.alias.cmp(&b.alias))
         });
 
+        let target = root_config.map(|config| config.project.target.into());
+
         let mut package_roots = collector.package_roots.into_iter().collect::<Vec<_>>();
         package_roots.sort_by_key(|path| std::cmp::Reverse(path.as_os_str().len()));
 
@@ -99,8 +101,29 @@ impl ProjectContext {
             source_root,
             dependencies,
             package_roots,
+            target,
         })
     }
+
+    /// The target in the manifest of `document_path`, even when its other sections are invalid.
+    pub fn target(
+        document_path: &Path,
+        settings: &ProjectSettings,
+        workspace_roots: &[PathBuf],
+    ) -> Option<Target> {
+        let workspace_root = workspace_root(document_path, workspace_roots);
+        let manifest =
+            locate_manifest(document_path, &settings.simplex, &workspace_root).ok()??;
+        let text = fs::read_to_string(manifest).ok()?;
+
+        Some(ProjectConfig::from_source(&text).ok()?.target.into())
+    }
+}
+
+fn workspace_root(document_path: &Path, workspace_roots: &[PathBuf]) -> PathBuf {
+    containing_workspace(document_path, workspace_roots)
+        .or_else(|| document_path.parent().map(Path::to_path_buf))
+        .unwrap_or_else(|| PathBuf::from("."))
 }
 
 fn resolve_existing(base: &Path, path: &str) -> Result<PathBuf, ProjectError> {
