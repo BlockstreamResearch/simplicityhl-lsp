@@ -5,7 +5,7 @@ use std::fs;
 use serde_json::json;
 use tempfile::TempDir;
 
-use support::{file_uri, LspProcess};
+use support::{LspProcess, file_uri};
 
 #[test]
 fn renamed_configured_target_is_recoverable_and_clears_stale_diagnostics() {
@@ -46,15 +46,15 @@ fn renamed_configured_target_is_recoverable_and_clears_stale_diagnostics() {
             );
         }
         let publication = server.diagnostics(&document_uri, version);
-        assert!(publication["params"]["diagnostics"]
-            .as_array()
-            .is_some_and(|items| items
-                .iter()
-                .any(
-                    |item| item["message"].as_str().is_some_and(|message| message
+        assert!(
+            publication["params"]["diagnostics"]
+                .as_array()
+                .is_some_and(|items| items.iter().any(|item| item["message"]
+                    .as_str()
+                    .is_some_and(|message| message
                         .contains("Failed to find library target path")
-                        && message.contains("verifier.simf"))
-                )));
+                        && message.contains("verifier.simf"))))
+        );
     }
 
     fs::rename(&renamed, &original).expect("restore configured target");

@@ -30,8 +30,8 @@ use crate::project::ProjectContext;
 use crate::text::{offset_to_position, position_to_offset};
 use crate::workspace::{AnalysisInput, DiagnosticUpdate, WorkspaceState};
 
-use super::capabilities::{initialize_result, watched_files, workspace_roots};
 use super::Backend;
+use super::capabilities::{initialize_result, watched_files, workspace_roots};
 
 impl LanguageServer for Backend {
     async fn initialize(&self, params: InitializeParams) -> Result<InitializeResult> {

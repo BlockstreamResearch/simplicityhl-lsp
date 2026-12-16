@@ -6,8 +6,8 @@ use std::sync::{Arc as StdArc, Mutex as StdMutex};
 use smplx_build::CONFIG_FILENAME;
 use tempfile::TempDir;
 use tokio::sync::Notify;
-use tower_lsp_server::lsp_types::Uri;
 use tower_lsp_server::UriExt;
+use tower_lsp_server::lsp_types::Uri;
 
 use super::*;
 use crate::analysis::AnalysisSnapshot;

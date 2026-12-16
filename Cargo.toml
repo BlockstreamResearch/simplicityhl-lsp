@@ -1,15 +1,15 @@
 [package]
 name = "simplicityhl-lsp"
-version = "0.10.0"
-edition = "2021"
+version = "0.11.0"
+edition = "2024"
 rust-version = "1.91.0"
 description = "Language Server Protocol (LSP) server for SimplicityHL."
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/BlockstreamResearch/simplicityhl-lsp"
-homepage = "https://github.com/BlockstreamResearch/simplicityhl-lsp"
 readme = "README.md"
 documentation = "https://docs.rs/simplicityhl-lsp"
 keywords = ["simplicity", "liquid", "bitcoin", "elements", "lsp"]
+exclude = ["/.github", "/assets", "/deny.toml", "/justfile", "/rbmt-version"]
 
 [dependencies]
 tokio = { version = "1.47.1", features = [

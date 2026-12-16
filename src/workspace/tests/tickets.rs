@@ -1,4 +1,4 @@
-use super::{finish, open, temporary_uri, Project};
+use super::{Project, finish, open, temporary_uri};
 use crate::workspace::WorkspaceState;
 
 #[test]
@@ -11,9 +11,11 @@ fn close_generation_rejects_an_in_flight_analysis() {
     let close_generation = state.begin_close(&file.uri).expect("close ticket");
 
     assert!(finish(&mut state, &project, &ticket).is_none());
-    assert!(state
-        .remove_if_current(&file.uri, close_generation)
-        .is_some());
+    assert!(
+        state
+            .remove_if_current(&file.uri, close_generation)
+            .is_some()
+    );
     assert!(state.get(&file.uri).is_none());
 }
 
@@ -50,9 +52,11 @@ fn older_change_is_rejected_before_analysis() {
         .begin_change(&uri, "fn newest() {}\n", Some(3))
         .expect("newer change");
 
-    assert!(state
-        .begin_change(&uri, "fn stale() {}\n", Some(2))
-        .is_none());
+    assert!(
+        state
+            .begin_change(&uri, "fn stale() {}\n", Some(2))
+            .is_none()
+    );
     let current = state.begin_reanalysis().pop().expect("current document");
     assert_eq!(current.text.as_ref(), "fn newest() {}\n");
     assert_eq!(current.version, Some(3));
@@ -89,9 +93,11 @@ fn pre_close_reanalysis_cannot_overwrite_a_reopened_document() {
     let close_generation = state.begin_close(&file.uri).expect("close ticket");
     let reopened = state.begin_open(&file.uri, &file.source, Some(1));
 
-    assert!(state
-        .remove_if_current(&file.uri, close_generation)
-        .is_none());
+    assert!(
+        state
+            .remove_if_current(&file.uri, close_generation)
+            .is_none()
+    );
     assert!(finish(&mut state, &project, &stale_request).is_none());
     assert!(finish(&mut state, &project, &reopened).is_some());
     assert_eq!(

@@ -1,4 +1,4 @@
-use super::{identity, store, Project};
+use super::{Project, identity, store};
 use crate::workspace::WorkspaceState;
 
 #[test]
@@ -88,7 +88,9 @@ fn dependency_references_use_the_owning_module_scope() {
 
     assert_eq!(references.len(), 1);
     assert_eq!(references[0].uri, root.uri);
-    assert!(!references
-        .iter()
-        .any(|location| location.uri == second_dependency.uri));
+    assert!(
+        !references
+            .iter()
+            .any(|location| location.uri == second_dependency.uri)
+    );
 }

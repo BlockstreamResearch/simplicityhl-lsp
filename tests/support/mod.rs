@@ -5,9 +5,9 @@ use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
-use serde_json::{json, Value};
-use tower_lsp_server::lsp_types::Uri;
+use serde_json::{Value, json};
 use tower_lsp_server::UriExt;
+use tower_lsp_server::lsp_types::Uri;
 
 const MESSAGE_TIMEOUT: Duration = Duration::from_secs(10);
 

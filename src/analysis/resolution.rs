@@ -1,12 +1,12 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+use simplicityhl::TemplateAst;
 use simplicityhl::error::Span;
 use simplicityhl::parse;
 use simplicityhl::str::{Identifier, SymbolName};
-use simplicityhl::TemplateAst;
 
-use super::{documentation, AnalysisSnapshot};
+use super::{AnalysisSnapshot, documentation};
 
 impl AnalysisSnapshot {
     /// Add imported functions under the names visible from this root, including aliases.

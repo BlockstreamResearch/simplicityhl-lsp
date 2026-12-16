@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
-use smplx_build::error::BuildError;
 use smplx_build::CONFIG_FILENAME;
+use smplx_build::error::BuildError;
 use thiserror::Error;
 
 #[derive(Debug, Error)]
@@ -30,7 +30,9 @@ pub enum ProjectError {
     },
     #[error("Dependency `{name}` has no `{expected}` in `{root}`", expected = CONFIG_FILENAME)]
     MissingDependencyManifest { name: String, root: PathBuf },
-    #[error("Dependency `{name}` src_dir resolves outside its package: `{source_dir}` (package root: `{root}`)")]
+    #[error(
+        "Dependency `{name}` src_dir resolves outside its package: `{source_dir}` (package root: `{root}`)"
+    )]
     DependencySourceOutsidePackage {
         name: String,
         root: PathBuf,

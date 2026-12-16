@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 
 use smplx_build::config::build::DEFAULT_SRC_DIR_NAME;
 use tempfile::TempDir;
-use tower_lsp_server::lsp_types::Uri;
 use tower_lsp_server::UriExt;
+use tower_lsp_server::lsp_types::Uri;
 
 use super::{AnalysisInput, DiagnosticUpdate, WorkspaceState};
 use crate::analysis::AnalysisSnapshot;

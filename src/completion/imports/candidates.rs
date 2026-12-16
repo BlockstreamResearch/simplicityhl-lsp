@@ -3,9 +3,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use ropey::Rope;
+use simplicityhl::UnstableFeatures;
 use simplicityhl::error::DiagnosticManager;
 use simplicityhl::parse::{self, ParseFromStrWithErrors, Visibility};
-use simplicityhl::UnstableFeatures;
 use tower_lsp_server::lsp_types::{
     CompletionItem, CompletionItemKind, Documentation, MarkupContent, MarkupKind,
 };
@@ -14,7 +14,7 @@ use crate::completion;
 use crate::project::ProjectContext;
 use crate::text::{get_comments_from_lines, offset_to_position};
 
-use super::context::{is_identifier, ImportCompletionContext, Query};
+use super::context::{ImportCompletionContext, Query, is_identifier};
 
 #[derive(Clone, Debug)]
 struct Candidate {

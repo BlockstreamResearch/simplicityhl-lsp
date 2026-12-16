@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 
 use smplx_build::CONFIG_FILENAME;
+use tower_lsp_server::UriExt;
 use tower_lsp_server::lsp_types::{
     CompletionOptions, FileSystemWatcher, GlobPattern, HoverProviderCapability, InitializeParams,
     InitializeResult, OneOf, SaveOptions, SemanticTokensFullOptions, SemanticTokensOptions,
@@ -9,7 +10,6 @@ use tower_lsp_server::lsp_types::{
     TextDocumentSyncSaveOptions, WorkDoneProgressOptions, WorkspaceFoldersServerCapabilities,
     WorkspaceServerCapabilities,
 };
-use tower_lsp_server::UriExt;
 
 /// Collect the workspace folders the client opened with, falling back to the
 /// deprecated `root_uri` for clients that do not send folders.
@@ -23,16 +23,16 @@ pub(super) fn workspace_roots(params: &InitializeParams) -> Vec<PathBuf> {
         .collect::<Vec<_>>();
 
     #[allow(deprecated)]
-    if roots.is_empty() {
-        if let Some(path) = params
+    if roots.is_empty()
+        && let Some(path) = params
             .root_uri
             .as_ref()
             .and_then(UriExt::to_file_path)
             .map(std::borrow::Cow::into_owned)
-        {
-            roots.push(path);
-        }
+    {
+        roots.push(path);
     }
+
     roots
 }
 

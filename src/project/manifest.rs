@@ -1,7 +1,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use smplx_build::{BuildConfig, DependencyConfig, LibConfig, ProjectConfig, CONFIG_FILENAME};
+use smplx_build::{BuildConfig, CONFIG_FILENAME, DependencyConfig, LibConfig, ProjectConfig};
 
 use crate::config::SimplexSettings;
 
