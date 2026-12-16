@@ -2,8 +2,16 @@
 
 ## Unreleased
 
+## 0.11.0 - 2026-12-16
+
+- Added Bitcoin and Core support, with the `target` setting
 - Added `--version` and `--help`
+- Changed the target and unstable features to come from `Simplex.toml`
+- Changed every unstable feature to be on outside a Simplex project
 - Changed function completions to insert parameter names
+- Removed the `experimentalFeatures` setting
+- Fixed completion suggesting disabled jets
+- Fixed `project.dependencies` not replacing a manifest dependency that fails to resolve
 
 ## 0.10.0 - 2026-12-04
 
