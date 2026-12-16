@@ -1,5 +1,3 @@
-use std::str::FromStr;
-
 use simplicityhl::parse::CallName;
 use tower_lsp_server::lsp_types::{
     self, MarkupContent, MarkupKind, ParameterInformation, ParameterLabel, Position, SignatureHelp,
@@ -37,9 +35,7 @@ pub fn at(
     };
 
     let signature = if let Some(jet_name) = function_name.strip_prefix("jet::") {
-        simplicityhl::simplicity::jet::Elements::from_str(jet_name)
-            .ok()
-            .map(completion::jet::jet_to_template)
+        completion::jet::template(snapshot.target, jet_name)
             .as_ref()
             .map(signature_information)
     } else if let Some((function, documentation)) = snapshot.functions.get(&function_name) {

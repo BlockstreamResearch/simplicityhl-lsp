@@ -10,13 +10,6 @@ use super::*;
 use crate::config::Settings;
 use crate::text::offset_to_position;
 
-fn imports_enabled() -> Settings {
-    Settings::from_json(serde_json::json!({
-        "experimentalFeatures": { "imports": true }
-    }))
-    .expect("valid settings")
-}
-
 fn write(path: impl AsRef<Path>, source: &str) {
     let path = path.as_ref();
     fs::create_dir_all(path.parent().expect("path has parent")).unwrap();
@@ -44,7 +37,10 @@ fn temp_snapshot(source: &str) -> (TempDir, AnalysisSnapshot) {
 fn grouped_items_and_aliases_resolve_to_imported_definitions() {
     let temp = TempDir::new().unwrap();
     let root = temp.path();
-    write(root.join("Simplex.toml"), "");
+    write(
+        root.join("Simplex.toml"),
+        "[build]\nunstable_features = ['imports']\n",
+    );
 
     let dependency = root.join("simf/math.simf");
     write(&dependency, "pub fn add() {}\npub fn subtract() {}\n");
@@ -54,7 +50,7 @@ fn grouped_items_and_aliases_resolve_to_imported_definitions() {
     write(&path, source);
 
     let snapshot =
-        AnalysisSnapshot::analyze(source, &path, &imports_enabled(), &[root.to_path_buf()]);
+        AnalysisSnapshot::analyze(source, &path, &Settings::default(), &[root.to_path_buf()]);
     assert!(snapshot.compiler_diagnostics.is_empty());
 
     for (needle, expected_name) in [
@@ -86,7 +82,7 @@ fn non_crate_reexports_keep_original_uri_span_and_alias_identity() {
     let root = temp.path();
     write(
         root.join("Simplex.toml"),
-        "[dependencies]\nmerkle = { path = 'deps/merkle' }\nfacade = { path = 'deps/facade' }\n",
+        "[build]\nunstable_features = ['imports']\n[dependencies]\nmerkle = { path = 'deps/merkle' }\nfacade = { path = 'deps/facade' }\n",
     );
     write(root.join("deps/merkle/Simplex.toml"), "");
 
@@ -113,7 +109,7 @@ fn non_crate_reexports_keep_original_uri_span_and_alias_identity() {
     write(&path, source);
 
     let snapshot =
-        AnalysisSnapshot::analyze(source, &path, &imports_enabled(), &[root.to_path_buf()]);
+        AnalysisSnapshot::analyze(source, &path, &Settings::default(), &[root.to_path_buf()]);
     assert!(snapshot.compiler_diagnostics.is_empty());
 
     let imported = |offset: usize| {

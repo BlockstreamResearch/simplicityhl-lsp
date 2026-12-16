@@ -99,7 +99,11 @@ struct DependencyProject {
 impl DependencyProject {
     fn new(dependency_source: &str) -> Self {
         let temp = TempDir::new().expect("temp dir");
-        fs::write(temp.path().join("Simplex.toml"), "").expect("write manifest");
+        fs::write(
+            temp.path().join("Simplex.toml"),
+            "[build]\nunstable_features = ['imports']\n",
+        )
+        .expect("write manifest");
         fs::create_dir(temp.path().join("simf")).expect("create source dir");
 
         let dependency_path = temp.path().join("simf/shared.simf");
@@ -115,10 +119,7 @@ impl DependencyProject {
         )
         .expect("dependency URI");
 
-        let settings = Settings::from_json(serde_json::json!({
-            "experimentalFeatures": { "imports": true }
-        }))
-        .expect("valid settings");
+        let settings = Settings::default();
 
         Self {
             temp,

@@ -9,13 +9,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ropey::Rope;
-use simplicityhl::ast::ElementsJetHinter;
 use simplicityhl::error::{
     Diagnostic as CompilerDiagnostic, DiagnosticManager, Error as CompilerError, Span,
 };
 use simplicityhl::parse::ParseFromStrWithErrors;
 use simplicityhl::source::CanonSourceFile;
-use simplicityhl::{parse, TemplateAst};
+use simplicityhl::{parse, TemplateAst, UnstableFeature};
 use tower_lsp_server::lsp_types::Uri;
 use tower_lsp_server::UriExt;
 
@@ -23,7 +22,7 @@ pub(crate) use resolution::use_items;
 pub use sources::{Functions, SourceSet};
 
 use self::resolution::collect_use_declarations;
-use crate::config::Settings;
+use crate::config::{CompilerOptions, Settings, Target};
 use crate::project::ProjectContext;
 use crate::text::{get_comments_from_lines, offset_to_position};
 
@@ -40,6 +39,8 @@ pub struct AnalysisSnapshot {
     pub text: Rope,
     /// Compiler errors and warnings, for the root and the files it imports.
     pub compiler_diagnostics: Vec<CompilerDiagnostic>,
+    /// Chain whose jets the program was checked against.
+    pub target: Target,
     /// Calls are resolved in the scope where they're written (see `resolve_custom_call`)
     call_scopes: HashMap<Span, Arc<HashMap<String, parse::Function>>>,
 }
@@ -52,6 +53,7 @@ impl AnalysisSnapshot {
             sources: SourceSet::root(uri, text.clone()),
             text,
             compiler_diagnostics: Vec::new(),
+            target: Target::default(),
             call_scopes: HashMap::new(),
         }
     }
@@ -83,7 +85,18 @@ impl AnalysisSnapshot {
         settings: &Settings,
         workspace_roots: &[PathBuf],
     ) -> Self {
-        let unstable_features = settings.unstable_features();
+        let project = ProjectContext::discover(path, &settings.project, workspace_roots);
+        let options = match &project {
+            Ok(project) => settings.compiler_options(Some(project)),
+            // Without the project, its features are unknown: allow them all,
+            // so the project error is reported instead of a feature error.
+            Err(_) => CompilerOptions {
+                target: ProjectContext::target(path, &settings.project, workspace_roots)
+                    .unwrap_or(settings.target),
+                unstable_features: UnstableFeature::ALL.to_vec(),
+            },
+        };
+        let unstable_features = options.unstable_features();
         let mut diagnostics = DiagnosticManager::new();
         let shared_text: Arc<str> = Arc::from(text);
         let source_file = simplicityhl::source::SourceFile::new(path, Arc::clone(&shared_text));
@@ -96,14 +109,14 @@ impl AnalysisSnapshot {
             &mut diagnostics,
         ) else {
             let mut snapshot = Self::new(root_uri, Rope::from_str(text));
+            snapshot.target = options.target;
             snapshot.compiler_diagnostics = diagnostics.diagnostics().to_vec();
             return snapshot;
         };
 
         let mut snapshot = Self::from_program(&program, shared_text.as_ref(), path);
-        let dependencies = match ProjectContext::discover(path, &settings.project, workspace_roots)
-            .and_then(|project| project.dependency_map(path))
-        {
+        snapshot.target = options.target;
+        let dependencies = match project.and_then(|project| project.dependency_map(path)) {
             Ok(dependencies) => dependencies,
             Err(error) => return snapshot.stopped(diagnostics, error.to_string()),
         };
@@ -120,7 +133,7 @@ impl AnalysisSnapshot {
             analysis_source,
             &dependencies,
             &unstable_features,
-            Box::new(ElementsJetHinter::new()),
+            options.target.jet_hinter(),
         ) {
             Ok(template_ast) => {
                 snapshot.populate_visible_functions(&template_ast);

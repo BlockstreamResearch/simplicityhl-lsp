@@ -1,8 +1,10 @@
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 
+use simplicityhl::UnstableFeature;
 use smplx_build::config::{Dependency, DEFAULT_DEPENDENCY_DIR};
-use smplx_build::ArtifactsResolver;
+use smplx_build::error::BuildError;
+use smplx_build::{ArtifactsResolver, TargetKind};
 
 use crate::config::ManualDependency;
 
@@ -11,16 +13,26 @@ use super::{canonicalize, resolve_existing, to_canon, ProjectError};
 
 pub(super) struct ProjectCollector {
     install_root: PathBuf,
+    /// The project's target, which every dependency must support.
+    target: TargetKind,
     visited: HashSet<PathBuf>,
+    /// The unstable features of the project and of every dependency visited so far.
+    pub(super) unstable_features: Vec<UnstableFeature>,
     pub(super) mappings: BTreeMap<(PathBuf, String), PathBuf>,
     pub(super) package_roots: HashSet<PathBuf>,
 }
 
 impl ProjectCollector {
-    pub(super) fn new(install_root: PathBuf) -> Self {
+    pub(super) fn new(install_root: PathBuf, root_config: Option<&SimplexConfig>) -> Self {
         Self {
             install_root,
+            target: root_config
+                .map(|config| config.project.target)
+                .unwrap_or_default(),
             visited: HashSet::new(),
+            unstable_features: root_config
+                .map(|config| config.build.unstable_features.clone())
+                .unwrap_or_default(),
             mappings: BTreeMap::new(),
             package_roots: HashSet::new(),
         }
@@ -39,6 +51,14 @@ impl ProjectCollector {
         dependencies.sort_unstable_by_key(|(name, _)| *name);
 
         for (name, dependency) in dependencies {
+            // A dependency from settings replaces this one: skip it before any check.
+            if self
+                .mappings
+                .contains_key(&(source_root.to_path_buf(), name.clone()))
+            {
+                continue;
+            }
+
             let dependency_root = self.resolve_dependency(name, dependency, package_root)?;
             let manifest_path = manifest_in(&dependency_root).ok_or_else(|| {
                 ProjectError::MissingDependencyManifest {
@@ -48,6 +68,16 @@ impl ProjectCollector {
             })?;
 
             let dependency_config = load_manifest(&manifest_path)?;
+            if !dependency_config.lib.supports(self.target) {
+                return Err(ProjectError::Simplex(Box::new(
+                    BuildError::TargetNotSupported {
+                        dependency: name.clone(),
+                        target: self.target,
+                        supported: dependency_config.lib.targets.unwrap_or_default(),
+                    },
+                )));
+            }
+
             let dependency_source =
                 canonicalize(&dependency_root.join(&dependency_config.build.src_dir))?;
 
@@ -67,6 +97,8 @@ impl ProjectCollector {
             self.package_roots.insert(dependency_source.clone());
 
             if self.visited.insert(dependency_root.clone()) {
+                self.unstable_features
+                    .extend_from_slice(&dependency_config.build.unstable_features);
                 self.collect(&dependency_config, &dependency_root, &dependency_source)?;
             }
         }
@@ -74,7 +106,8 @@ impl ProjectCollector {
         Ok(())
     }
 
-    /// Add a dependency from settings. It replaces a discovered one with the same context and alias.
+    /// Add a dependency from settings. Called before [`Self::collect`], it replaces a discovered
+    /// one with the same context and alias.
     pub(super) fn add_manual(
         &mut self,
         project_root: &Path,

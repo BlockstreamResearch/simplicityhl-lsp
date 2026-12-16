@@ -17,6 +17,7 @@ use tower_lsp_server::lsp_types::{
 };
 use tower_lsp_server::{LanguageServer, UriExt};
 
+use simplicityhl::UnstableFeature;
 use smplx_build::CONFIG_FILENAME;
 
 use crate::analysis::AnalysisSnapshot;
@@ -301,7 +302,7 @@ impl LanguageServer for Backend {
         let uri = &params.text_document_position.text_document.uri;
         let pos = params.text_document_position.position;
 
-        let (source_prefix, functions) = {
+        let (source_prefix, functions, target) = {
             let documents = self.workspace.read().await;
 
             let Some(doc) = documents.get(uri) else {
@@ -316,7 +317,7 @@ impl LanguageServer for Backend {
                 return Ok(None);
             };
 
-            (prefix.to_string(), doc.functions.clone())
+            (prefix.to_string(), doc.functions.clone(), doc.target)
         };
 
         if let Some(context) = ImportCompletionContext::at(&source_prefix, source_prefix.len()) {
@@ -342,7 +343,7 @@ impl LanguageServer for Backend {
             .map_or(source_prefix.as_str(), |(_, line)| line);
         let completions = self
             .completion_provider
-            .process_completions(prefix, &functions.functions_and_docs())
+            .process_completions(target, prefix, &functions.functions_and_docs())
             .map(CompletionResponse::Array);
 
         Ok(completions)
@@ -433,20 +434,23 @@ impl Backend {
         context: &ImportCompletionContext,
     ) -> Option<Vec<CompletionItem>> {
         let path = uri.to_file_path()?;
-        let (project_settings, workspace_roots, features) = {
+        let (settings, workspace_roots) = {
             let config = self.config.read().await;
-            if !config.settings.experimental_features.imports {
-                return None;
-            }
-            (
-                config.settings.project.clone(),
-                config.workspace_roots.clone(),
-                config.settings.unstable_features(),
-            )
+            (config.settings.clone(), config.workspace_roots.clone())
         };
 
+        let project = ProjectContext::discover(path.as_ref(), &settings.project, &workspace_roots);
+        let options = settings.compiler_options(project.as_ref().ok());
+        if !options
+            .unstable_features
+            .contains(&UnstableFeature::Imports)
+        {
+            return None;
+        }
+
+        let features = options.unstable_features();
         Some(
-            ProjectContext::discover(path.as_ref(), &project_settings, &workspace_roots)
+            project
                 .map(|project| {
                     imports::complete_import(context, source, path.as_ref(), &project, &features)
                 })

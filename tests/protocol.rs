@@ -65,11 +65,6 @@ fn incomplete_import_completion_survives_parse_failure_and_respects_the_feature_
     let root = TempDir::new().expect("workspace");
     fs::create_dir_all(root.path().join("simf")).expect("root source directory");
     fs::create_dir_all(root.path().join("deps/merkle/simf")).expect("dependency source directory");
-    fs::write(
-        root.path().join("Simplex.toml"),
-        "[dependencies]\nmerkle = { path = 'deps/merkle' }\n",
-    )
-    .expect("root manifest");
     fs::write(root.path().join("deps/merkle/Simplex.toml"), "").expect("dependency manifest");
     let dependency = root.path().join("deps/merkle/simf/tree.simf");
     fs::write(&dependency, "pub fn root() {}\n").expect("dependency source");
@@ -81,9 +76,14 @@ fn incomplete_import_completion_survives_parse_failure_and_respects_the_feature_
     let document_uri = file_uri(&root_path);
     let position = source.encode_utf16().count();
 
-    let request_completion = |initialization_options: Value| {
+    let request_completion = |features: &str| {
+        fs::write(
+            root.path().join("Simplex.toml"),
+            format!("[build]\nunstable_features = [{features}]\n[dependencies]\nmerkle = {{ path = 'deps/merkle' }}\n"),
+        )
+        .expect("root manifest");
         let mut server = LspProcess::spawn();
-        server.initialize(&root_uri, &initialization_options);
+        server.initialize(&root_uri, &json!({}));
         server.notify(
             "textDocument/didOpen",
             &json!({
@@ -108,13 +108,13 @@ fn incomplete_import_completion_survives_parse_failure_and_respects_the_feature_
         response
     };
 
-    let disabled = request_completion(json!({}));
+    let disabled = request_completion("");
+
     assert!(disabled["error"].is_null(), "{disabled}");
     assert!(disabled["result"].is_null(), "{disabled}");
 
-    let enabled = request_completion(
-        json!({ "simplicityhl": { "experimentalFeatures": { "imports": true } } }),
-    );
+    let enabled = request_completion("'imports'");
+
     assert_eq!(
         enabled["result"],
         json!([{
@@ -250,7 +250,7 @@ fn definition_resolves_imports_and_calls_across_non_crate_reexports_over_stdio()
     fs::create_dir_all(root.path().join("deps/leaf/simf")).expect("leaf source directory");
     fs::write(
         root.path().join("Simplex.toml"),
-        "[dependencies]\nmerkle = { path = 'deps/merkle' }\nfacade = { path = 'deps/facade' }\n",
+        "[build]\nunstable_features = ['imports']\n[dependencies]\nmerkle = { path = 'deps/merkle' }\nfacade = { path = 'deps/facade' }\n",
     )
     .expect("root manifest");
     fs::write(root.path().join("deps/merkle/Simplex.toml"), "").expect("dependency manifest");
@@ -277,10 +277,7 @@ fn definition_resolves_imports_and_calls_across_non_crate_reexports_over_stdio()
     let merkle_uri = file_uri(&fs::canonicalize(merkle).expect("canonical merkle source"));
     let leaf_uri = file_uri(&fs::canonicalize(leaf).expect("canonical leaf source"));
     let mut server = LspProcess::spawn();
-    server.initialize(
-        &root_uri,
-        &json!({ "simplicityhl": { "experimentalFeatures": { "imports": true } } }),
-    );
+    server.initialize(&root_uri, &json!({}));
     server.notify(
         "textDocument/didOpen",
         &json!({
@@ -340,5 +337,66 @@ fn definition_resolves_imports_and_calls_across_non_crate_reexports_over_stdio()
         assert_eq!(&response["result"], expected, "{label}");
         assert!(response["error"].is_null(), "{label}: {response}");
     }
+    server.shutdown();
+}
+
+#[test]
+fn target_setting_change_reanalyzes_open_documents_and_switches_jet_docs() {
+    let root = TempDir::new().expect("workspace");
+    fs::create_dir_all(root.path().join("simf")).expect("source directory");
+
+    let source = "fn main() {\n    assert!(jet::le_64(1000, jet::current_value()));\n}\n";
+    let path = root.path().join("simf/main.simf");
+    fs::write(&path, source).expect("source");
+
+    let document_uri = file_uri(&path);
+    let mut server = LspProcess::spawn();
+    server.initialize(&file_uri(root.path()), &json!({}));
+
+    server.notify(
+        "textDocument/didOpen",
+        &json!({
+            "textDocument": {
+                "uri": document_uri,
+                "languageId": "simplicityhl",
+                "version": 1,
+                "text": source
+            }
+        }),
+    );
+    let elements = server.diagnostics(&document_uri, 1);
+
+    assert!(
+        elements["params"]["diagnostics"][0]["message"]
+            .as_str()
+            .is_some_and(|message| message.contains("Jet `current_value` does not exist")),
+        "{elements}"
+    );
+
+    server.notify(
+        "workspace/didChangeConfiguration",
+        &json!({ "settings": { "simplicityhl": { "target": "bitcoin" } } }),
+    );
+    let bitcoin = server.diagnostics(&document_uri, 1);
+
+    assert_eq!(bitcoin["params"]["diagnostics"], json!([]));
+
+    let hover = server.request(
+        2,
+        "textDocument/hover",
+        &json!({
+            "textDocument": { "uri": document_uri },
+            "position": { "line": 1, "character": 36 }
+        }),
+    );
+    let contents = hover
+        .pointer("/result/contents/value")
+        .and_then(Value::as_str);
+
+    assert!(
+        contents.is_some_and(|text| text.contains("fn current_value() -> u64")),
+        "{hover}"
+    );
+
     server.shutdown();
 }
