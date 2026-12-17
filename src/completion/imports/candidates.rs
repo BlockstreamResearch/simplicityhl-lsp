@@ -3,12 +3,13 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use ropey::Rope;
-use simplicityhl::UnstableFeatures;
-use simplicityhl::error::DiagnosticManager;
-use simplicityhl::parse::{self, ParseFromStrWithErrors, Visibility};
 use tower_lsp_server::lsp_types::{
     CompletionItem, CompletionItemKind, Documentation, MarkupContent, MarkupKind,
 };
+
+use simplicityhl::UnstableFeatures;
+use simplicityhl::error::DiagnosticManager;
+use simplicityhl::parse::{self, ParseFromStrWithErrors, Visibility};
 
 use crate::completion;
 use crate::project::ProjectContext;

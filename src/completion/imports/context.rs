@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) enum Query {
+pub enum Query {
     Roots,
     Path(Vec<String>),
     Suppressed,
@@ -123,6 +123,10 @@ impl ImportCompletionContext {
     }
 }
 
+pub fn is_identifier(value: &str) -> bool {
+    is_identifier_prefix(value) && !value.is_empty() && !simplicityhl::lexer::is_keyword(value)
+}
+
 fn imported_name(item: &str) -> Option<String> {
     let name = item.split_whitespace().next()?;
     is_identifier(name).then(|| name.to_string())
@@ -138,10 +142,6 @@ fn is_identifier_prefix(value: &str) -> bool {
                 .bytes()
                 .skip(1)
                 .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_'))
-}
-
-pub(super) fn is_identifier(value: &str) -> bool {
-    is_identifier_prefix(value) && !value.is_empty() && !simplicityhl::lexer::is_keyword(value)
 }
 
 fn last_use_keyword(source: &str) -> Option<std::ops::Range<usize>> {

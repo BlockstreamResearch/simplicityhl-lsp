@@ -10,7 +10,7 @@ use super::{AnalysisSnapshot, documentation};
 
 impl AnalysisSnapshot {
     /// Add imported functions under the names visible from this root, including aliases.
-    pub(super) fn populate_visible_functions(&mut self, template_ast: &TemplateAst) {
+    pub fn populate_visible_functions(&mut self, template_ast: &TemplateAst) {
         let Some(source_map) = template_ast.source_map() else {
             return;
         };
@@ -38,12 +38,6 @@ impl AnalysisSnapshot {
         }
     }
 
-    fn populate_call_scopes(&mut self, program: &parse::Program) {
-        for unit in modules(program.items()) {
-            collect_call_scopes(program, unit.items(), &mut self.call_scopes);
-        }
-    }
-
     pub(crate) fn resolve_custom_call(
         &self,
         owner: &parse::Function,
@@ -52,6 +46,27 @@ impl AnalysisSnapshot {
         match self.call_scopes.get(owner.span()) {
             Some(scope) => scope.get(name),
             None => self.functions.get_func(name),
+        }
+    }
+
+    fn populate_call_scopes(&mut self, program: &parse::Program) {
+        for unit in modules(program.items()) {
+            collect_call_scopes(program, unit.items(), &mut self.call_scopes);
+        }
+    }
+}
+
+pub fn collect_use_declarations(items: &[parse::Item], declarations: &mut Vec<parse::UseDecl>) {
+    for item in items {
+        match item {
+            parse::Item::Use(use_decl) => declarations.push(use_decl.clone()),
+            parse::Item::Module(module) => {
+                collect_use_declarations(module.items(), declarations);
+            }
+            parse::Item::TypeAlias(_)
+            | parse::Item::Function(_)
+            | parse::Item::EnumDeclaration(_)
+            | parse::Item::Ignored => {}
         }
     }
 }
@@ -79,24 +94,6 @@ fn collect_call_scopes(
             }
             parse::Item::TypeAlias(_)
             | parse::Item::Use(_)
-            | parse::Item::EnumDeclaration(_)
-            | parse::Item::Ignored => {}
-        }
-    }
-}
-
-pub(super) fn collect_use_declarations(
-    items: &[parse::Item],
-    declarations: &mut Vec<parse::UseDecl>,
-) {
-    for item in items {
-        match item {
-            parse::Item::Use(use_decl) => declarations.push(use_decl.clone()),
-            parse::Item::Module(module) => {
-                collect_use_declarations(module.items(), declarations);
-            }
-            parse::Item::TypeAlias(_)
-            | parse::Item::Function(_)
             | parse::Item::EnumDeclaration(_)
             | parse::Item::Ignored => {}
         }

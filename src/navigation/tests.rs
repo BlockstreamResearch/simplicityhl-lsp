@@ -5,10 +5,11 @@ use ropey::Rope;
 use simplicityhl::error::Span;
 use tempfile::TempDir;
 use tower_lsp_server::UriExt;
+use tower_lsp_server::lsp_types::{GotoDefinitionResponse, Location, Position, Range, Uri};
 
-use super::*;
+use crate::analysis::AnalysisSnapshot;
 use crate::config::Settings;
-use crate::text::offset_to_position;
+use crate::text::{offset_to_position, span_to_positions};
 
 fn write(path: impl AsRef<Path>, source: &str) {
     let path = path.as_ref();

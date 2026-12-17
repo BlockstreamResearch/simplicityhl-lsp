@@ -2,8 +2,9 @@ use std::sync::Arc;
 
 use tower_lsp_server::lsp_types::{Diagnostic, Uri};
 
-use super::{AnalysisGeneration, AnalysisInput, DiagnosticUpdate, DocumentState, WorkspaceState};
 use crate::analysis::AnalysisSnapshot;
+
+use super::{AnalysisGeneration, AnalysisInput, DiagnosticUpdate, DocumentState, WorkspaceState};
 
 impl DocumentState {
     /// Record a new event for this document and return its generation.

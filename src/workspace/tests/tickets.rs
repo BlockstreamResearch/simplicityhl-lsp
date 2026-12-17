@@ -1,5 +1,6 @@
-use super::{Project, finish, open, temporary_uri};
 use crate::workspace::WorkspaceState;
+
+use super::{Project, finish, open, temporary_uri};
 
 #[test]
 fn close_generation_rejects_an_in_flight_analysis() {

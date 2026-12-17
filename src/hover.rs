@@ -1,7 +1,8 @@
-use simplicityhl::parse::CallName;
 use tower_lsp_server::lsp_types::{
     Hover, HoverContents, MarkupContent, MarkupKind, Position, Range,
 };
+
+use simplicityhl::parse::CallName;
 
 use crate::analysis::AnalysisSnapshot;
 use crate::completion;
