@@ -1,5 +1,6 @@
-use super::{Project, finish, open, store, update_for};
 use crate::workspace::WorkspaceState;
+
+use super::{Project, finish, open, store, update_for};
 
 #[test]
 fn shared_dependencies_deduplicate_and_open_buffers_take_precedence() {

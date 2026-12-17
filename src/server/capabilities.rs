@@ -1,6 +1,5 @@
 use std::path::PathBuf;
 
-use smplx_build::CONFIG_FILENAME;
 use tower_lsp_server::UriExt;
 use tower_lsp_server::lsp_types::{
     CompletionOptions, FileSystemWatcher, GlobPattern, HoverProviderCapability, InitializeParams,
@@ -10,6 +9,8 @@ use tower_lsp_server::lsp_types::{
     TextDocumentSyncSaveOptions, WorkDoneProgressOptions, WorkspaceFoldersServerCapabilities,
     WorkspaceServerCapabilities,
 };
+
+use smplx_build::CONFIG_FILENAME;
 
 /// Collect the workspace folders the client opened with, falling back to the
 /// deprecated `root_uri` for clients that do not send folders.

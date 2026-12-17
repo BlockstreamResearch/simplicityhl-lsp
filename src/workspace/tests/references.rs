@@ -1,5 +1,6 @@
-use super::{Project, identity, store};
 use crate::workspace::WorkspaceState;
+
+use super::{Project, identity, store};
 
 #[test]
 fn references_exclude_unrelated_same_named_functions() {

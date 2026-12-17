@@ -11,19 +11,19 @@ use crate::config::ManualDependency;
 use super::manifest::{SimplexConfig, load_manifest, manifest_in};
 use super::{ProjectError, canonicalize, resolve_existing, to_canon};
 
-pub(super) struct ProjectCollector {
+pub struct ProjectCollector {
     install_root: PathBuf,
     /// The project's target, which every dependency must support.
     target: TargetKind,
     visited: HashSet<PathBuf>,
     /// The unstable features of the project and of every dependency visited so far.
-    pub(super) unstable_features: Vec<UnstableFeature>,
-    pub(super) mappings: BTreeMap<(PathBuf, String), PathBuf>,
-    pub(super) package_roots: HashSet<PathBuf>,
+    pub unstable_features: Vec<UnstableFeature>,
+    pub mappings: BTreeMap<(PathBuf, String), PathBuf>,
+    pub package_roots: HashSet<PathBuf>,
 }
 
 impl ProjectCollector {
-    pub(super) fn new(install_root: PathBuf, root_config: Option<&SimplexConfig>) -> Self {
+    pub fn new(install_root: PathBuf, root_config: Option<&SimplexConfig>) -> Self {
         Self {
             install_root,
             target: root_config
@@ -38,7 +38,7 @@ impl ProjectCollector {
         }
     }
 
-    pub(super) fn collect(
+    pub fn collect(
         &mut self,
         config: &SimplexConfig,
         package_root: &Path,
@@ -108,7 +108,7 @@ impl ProjectCollector {
 
     /// Add a dependency from settings. Called before [`Self::collect`], it replaces a discovered
     /// one with the same context and alias.
-    pub(super) fn add_manual(
+    pub fn add_manual(
         &mut self,
         project_root: &Path,
         source_root: &Path,

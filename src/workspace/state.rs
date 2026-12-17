@@ -13,26 +13,26 @@ pub(crate) type AnalysisGeneration = u64;
 
 /// What the server knows about one document the editor opened.
 #[derive(Clone, Debug, Default)]
-pub(super) struct DocumentState {
+pub struct DocumentState {
     /// Increased on every open, change, save, close and reanalysis of this document.
-    pub(super) generation: AnalysisGeneration,
+    pub generation: AnalysisGeneration,
     /// Latest text, or `None` after the editor closed the document.
-    pub(super) text: Option<Arc<str>>,
+    pub text: Option<Arc<str>>,
     /// The editor's number for this text: rejects edits that arrive out of order and
     /// tells the editor which text published diagnostics belong to.
-    pub(super) version: Option<i32>,
+    pub version: Option<i32>,
 }
 
 /// The latest finished analysis of one open document.
 #[derive(Debug)]
-pub(super) struct RootAnalysis {
-    pub(super) snapshot: AnalysisSnapshot,
+pub struct RootAnalysis {
+    pub snapshot: AnalysisSnapshot,
     /// Diagnostics this analysis produced, grouped by the file they belong to.
-    pub(super) diagnostics: DiagnosticBundle,
+    pub diagnostics: DiagnosticBundle,
     /// The ticket this analysis started with, compared with [`DocumentState::generation`]
     /// to tell whether a newer analysis of the same document is still pending.
-    pub(super) generation: AnalysisGeneration,
-    pub(super) version: Option<i32>,
+    pub generation: AnalysisGeneration,
+    pub version: Option<i32>,
 }
 
 /// A ticket: everything one analysis needs, captured under the workspace lock.
@@ -55,8 +55,8 @@ pub struct DiagnosticUpdate {
 /// Open documents, their finished analyses, and the policy for publishing diagnostics across them.
 #[derive(Debug, Default)]
 pub struct WorkspaceState {
-    pub(super) roots: HashMap<Uri, RootAnalysis>,
-    pub(super) documents: HashMap<Uri, DocumentState>,
+    pub roots: HashMap<Uri, RootAnalysis>,
+    pub documents: HashMap<Uri, DocumentState>,
 }
 
 impl WorkspaceState {

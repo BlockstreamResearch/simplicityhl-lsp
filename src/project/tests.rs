@@ -2,9 +2,8 @@ use std::fs;
 use std::path::Path;
 use tempfile::TempDir;
 
-use smplx_build::{ArtifactsResolver, CONFIG_FILENAME};
-
 use simplicityhl::UnstableFeature;
+use smplx_build::{ArtifactsResolver, CONFIG_FILENAME};
 
 use crate::config::{
     ManualDependency, ManualDependencyDetails, ProjectSettings, SimplexSettings, Target,

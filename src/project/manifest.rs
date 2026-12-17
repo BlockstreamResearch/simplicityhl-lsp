@@ -7,14 +7,14 @@ use crate::config::SimplexSettings;
 
 use super::ProjectError;
 
-pub(super) struct SimplexConfig {
-    pub(super) project: ProjectConfig,
-    pub(super) build: BuildConfig,
-    pub(super) lib: LibConfig,
-    pub(super) dependencies: DependencyConfig,
+pub struct SimplexConfig {
+    pub project: ProjectConfig,
+    pub build: BuildConfig,
+    pub lib: LibConfig,
+    pub dependencies: DependencyConfig,
 }
 
-pub(super) fn load_manifest(path: &Path) -> Result<SimplexConfig, ProjectError> {
+pub fn load_manifest(path: &Path) -> Result<SimplexConfig, ProjectError> {
     let text = read_to_string(path)?;
     let invalid = |source| ProjectError::Manifest {
         path: path.to_path_buf(),
@@ -29,16 +29,9 @@ pub(super) fn load_manifest(path: &Path) -> Result<SimplexConfig, ProjectError> 
     })
 }
 
-fn read_to_string(path: &Path) -> Result<String, ProjectError> {
-    fs::read_to_string(path).map_err(|source| ProjectError::Read {
-        path: path.to_path_buf(),
-        source,
-    })
-}
-
 /// The manifest for `document_path`: the configured one if set, otherwise the nearest one.
 /// `None` when Simplex support is off or no manifest exists.
-pub(super) fn locate_manifest(
+pub fn locate_manifest(
     document_path: &Path,
     settings: &SimplexSettings,
     workspace_root: &Path,
@@ -58,6 +51,10 @@ pub(super) fn locate_manifest(
         .ok_or(ProjectError::MissingConfiguredManifest(configured))
 }
 
+pub fn manifest_in(directory: &Path) -> Option<PathBuf> {
+    Some(directory.join(CONFIG_FILENAME)).filter(|path| path.is_file())
+}
+
 fn manifest_at(path: &Path) -> Option<PathBuf> {
     if path.is_file() {
         return Some(path.to_path_buf());
@@ -71,6 +68,9 @@ fn find_manifest(path: &Path) -> Option<PathBuf> {
     start.ancestors().find_map(manifest_in)
 }
 
-pub(super) fn manifest_in(directory: &Path) -> Option<PathBuf> {
-    Some(directory.join(CONFIG_FILENAME)).filter(|path| path.is_file())
+fn read_to_string(path: &Path) -> Result<String, ProjectError> {
+    fs::read_to_string(path).map_err(|source| ProjectError::Read {
+        path: path.to_path_buf(),
+        source,
+    })
 }

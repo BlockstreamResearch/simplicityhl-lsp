@@ -1,7 +1,8 @@
 use miniscript::iter::TreeLike;
+use tower_lsp_server::lsp_types::{self, GotoDefinitionResponse, Location, Position, Range, Uri};
+
 use simplicityhl::parse::CallName;
 use simplicityhl::{error, lexer, parse};
-use tower_lsp_server::lsp_types::{self, GotoDefinitionResponse, Location, Position, Range, Uri};
 
 use crate::analysis::{AnalysisSnapshot, use_items};
 use crate::error::LspError;

@@ -5,6 +5,8 @@ mod state;
 mod tests;
 mod tickets;
 
-pub(crate) use self::state::{AnalysisGeneration, AnalysisInput};
 pub use self::state::{DiagnosticUpdate, WorkspaceState};
+
+pub(crate) use self::state::{AnalysisGeneration, AnalysisInput};
+
 use self::state::{DocumentState, RootAnalysis};

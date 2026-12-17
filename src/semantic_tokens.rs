@@ -1,9 +1,10 @@
 use miniscript::iter::TreeLike;
-use simplicityhl::error::Span;
-use simplicityhl::parse;
 use tower_lsp_server::lsp_types::{
     Range, SemanticToken, SemanticTokenModifier, SemanticTokenType, SemanticTokensLegend,
 };
+
+use simplicityhl::error::Span;
+use simplicityhl::parse;
 
 use crate::analysis::AnalysisSnapshot;
 use crate::text::span_to_positions;

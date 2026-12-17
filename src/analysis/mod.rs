@@ -5,6 +5,8 @@ mod sources;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use self::resolution::use_items;
 pub use self::snapshot::AnalysisSnapshot;
+
+pub(crate) use self::resolution::use_items;
+
 use self::snapshot::documentation;

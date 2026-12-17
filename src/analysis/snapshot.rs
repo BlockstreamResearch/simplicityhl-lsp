@@ -3,21 +3,23 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ropey::Rope;
+use tower_lsp_server::UriExt;
+use tower_lsp_server::lsp_types::Uri;
+
 use simplicityhl::error::{
     Diagnostic as CompilerDiagnostic, DiagnosticManager, Error as CompilerError, Span,
 };
 use simplicityhl::parse::ParseFromStrWithErrors;
 use simplicityhl::source::CanonSourceFile;
 use simplicityhl::{TemplateAst, UnstableFeature, parse};
-use tower_lsp_server::UriExt;
-use tower_lsp_server::lsp_types::Uri;
+
+use crate::config::{CompilerOptions, Settings, Target};
+use crate::project::ProjectContext;
+use crate::text::{get_comments_from_lines, offset_to_position};
 
 use super::entry_point;
 use super::resolution::collect_use_declarations;
 use super::sources::{Functions, SourceSet};
-use crate::config::{CompilerOptions, Settings, Target};
-use crate::project::ProjectContext;
-use crate::text::{get_comments_from_lines, offset_to_position};
 
 /// Immutable result of analyzing one open root document.
 #[derive(Debug)]
@@ -162,7 +164,7 @@ impl AnalysisSnapshot {
 }
 
 /// The doc comments above `function` in `text`.
-pub(super) fn documentation(function: &parse::Function, text: &Rope) -> String {
+pub fn documentation(function: &parse::Function, text: &Rope) -> String {
     let start_line = offset_to_position(function.span().start, text)
         .unwrap_or_default()
         .line;

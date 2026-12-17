@@ -9,4 +9,5 @@ mod tests;
 
 pub use self::context::{DependencyMapping, ProjectContext};
 pub use self::error::ProjectError;
+
 use self::paths::{canonicalize, resolve_existing, to_canon};

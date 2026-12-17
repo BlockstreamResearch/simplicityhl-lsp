@@ -1,8 +1,9 @@
 use std::collections::HashSet;
 
 use miniscript::iter::TreeLike;
-use simplicityhl::parse::{self, CallName};
 use tower_lsp_server::lsp_types;
+
+use simplicityhl::parse::{self, CallName};
 
 use crate::analysis::AnalysisSnapshot;
 use crate::error::LspError;

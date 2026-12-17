@@ -6,10 +6,11 @@ use tokio::sync::RwLock;
 use tower_lsp_server::lsp_types::{WorkspaceFolder, WorkspaceFoldersChangeEvent};
 use tower_lsp_server::{Client, UriExt};
 
-use super::transaction::DiagnosticTransaction;
 use crate::completion::CompletionProvider;
 use crate::config::Settings;
 use crate::workspace::WorkspaceState;
+
+use super::transaction::DiagnosticTransaction;
 
 /// Client-supplied configuration, kept separate from the document cache so a
 /// settings change does not need the document lock.

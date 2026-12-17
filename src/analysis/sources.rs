@@ -2,10 +2,11 @@ use std::collections::HashMap;
 use std::ops::Index;
 
 use ropey::Rope;
-use simplicityhl::driver::SourceMap;
-use simplicityhl::parse;
 use tower_lsp_server::UriExt;
 use tower_lsp_server::lsp_types::Uri;
+
+use simplicityhl::driver::SourceMap;
+use simplicityhl::parse;
 
 use super::AnalysisSnapshot;
 
@@ -13,12 +14,7 @@ use super::AnalysisSnapshot;
 pub struct Functions(HashMap<String, (parse::Function, String)>);
 
 impl Functions {
-    pub(super) fn insert(
-        &mut self,
-        name: String,
-        function: parse::Function,
-        documentation: String,
-    ) {
+    pub fn insert(&mut self, name: String, function: parse::Function, documentation: String) {
         self.0.insert(name, (function, documentation));
     }
 
@@ -112,7 +108,7 @@ impl Index<usize> for SourceSet {
 }
 
 impl AnalysisSnapshot {
-    pub(super) fn populate_sources(&mut self, source_map: &SourceMap) {
+    pub fn populate_sources(&mut self, source_map: &SourceMap) {
         let root_uri = self.sources.root_source().uri.clone();
         self.sources = SourceSet::from_compiler(source_map, &root_uri, &self.text);
     }

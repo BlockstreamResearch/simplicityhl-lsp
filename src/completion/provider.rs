@@ -1,16 +1,16 @@
 use std::collections::HashMap;
 
-use simplicityhl::parse::Function;
-
-use super::{builtin, jet, type_cast, types};
-use crate::config::Target;
-
 use tower_lsp_server::lsp_types::{
     CompletionItem, CompletionItemKind, Documentation, InsertTextFormat, MarkupContent, MarkupKind,
 };
 
+use simplicityhl::parse::Function;
+
+use crate::config::Target;
+
 use super::tokens::CompletionType;
 use super::tokens::parse;
+use super::{builtin, jet, type_cast, types};
 
 /// Build and provide [`CompletionItem`] for jets and builtin functions.
 #[derive(Debug)]

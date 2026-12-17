@@ -1,13 +1,15 @@
+use tower_lsp_server::lsp_types::{Position, Range};
+
 use simplicityhl::UnstableFeatures;
 use simplicityhl::error::{
     Diagnostic as CompilerDiagnostic, DiagnosticManager, Error as CompilerError, Span,
 };
 use simplicityhl::parse::{self, ParseFromStrWithErrors};
-use tower_lsp_server::lsp_types::{Position, Range};
 
-use super::Project;
 use crate::analysis::AnalysisSnapshot;
 use crate::workspace::diagnostics::DiagnosticBundle;
+
+use super::Project;
 
 #[test]
 fn imported_diagnostic_is_owned_by_its_real_source() {

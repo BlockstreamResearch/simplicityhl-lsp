@@ -3,6 +3,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use tempfile::TempDir;
+use tower_lsp_server::UriExt;
+use tower_lsp_server::lsp_types::Uri;
+
 use simplicityhl::error::{
     Diagnostic as CompilerDiagnostic, DiagnosticManager, Error as CompilerError,
     Location as CompilerLocation, Span,
@@ -10,9 +14,6 @@ use simplicityhl::error::{
 use simplicityhl::parse::ParseFromStrWithErrors;
 use simplicityhl::{UnstableFeatures, parse};
 use smplx_build::CONFIG_FILENAME;
-use tempfile::TempDir;
-use tower_lsp_server::UriExt;
-use tower_lsp_server::lsp_types::Uri;
 
 use super::*;
 

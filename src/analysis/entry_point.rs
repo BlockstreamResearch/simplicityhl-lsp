@@ -11,7 +11,7 @@ use simplicityhl::parse::{self, ParseFromStrWithErrors};
 use simplicityhl::resolution::DependencyMap;
 use simplicityhl::source::CanonSourceFile;
 
-pub(super) fn compiler_source(
+pub fn compiler_source(
     program: &parse::Program,
     canonical_source: &CanonSourceFile,
 ) -> CanonSourceFile {
@@ -23,6 +23,81 @@ pub(super) fn compiler_source(
             Arc::from(format!("{}\nfn main() {{}}\n", canonical_source.content())),
         )
     }
+}
+
+pub fn remap_imported_main_diagnostics(
+    diagnostics: &DiagnosticManager,
+    program: &parse::Program,
+    current_source: &CanonSourceFile,
+    dependencies: &DependencyMap,
+    unstable_features: &UnstableFeatures,
+) -> Vec<CompilerDiagnostic> {
+    if !diagnostics.diagnostics().iter().any(is_duplicate_main) {
+        return diagnostics.diagnostics().to_vec();
+    }
+    let Some(sources) = diagnostics.sources() else {
+        return diagnostics.diagnostics().to_vec();
+    };
+
+    let mut import_spans = Vec::new();
+    imported_main_spans(
+        program.items(),
+        current_source,
+        dependencies,
+        unstable_features,
+        sources,
+        &mut import_spans,
+    );
+    import_spans.sort_unstable_by_key(|span| (span.file_id, span.start, span.end));
+    import_spans.dedup();
+    if import_spans.is_empty() {
+        return diagnostics.diagnostics().to_vec();
+    }
+
+    let mut duplicate_index = 0;
+    diagnostics
+        .diagnostics()
+        .iter()
+        .map(|diagnostic| {
+            if !is_duplicate_main(diagnostic) {
+                return diagnostic.clone();
+            }
+
+            let primary_index = duplicate_index.min(import_spans.len() - 1);
+            duplicate_index += 1;
+
+            let import_span = import_spans[primary_index];
+            let mut remapped = match diagnostic.severity() {
+                CompilerSeverity::Error => {
+                    CompilerDiagnostic::new(diagnostic.error().clone(), import_span)
+                }
+                CompilerSeverity::Warning => {
+                    CompilerDiagnostic::warning(diagnostic.error().clone(), import_span)
+                }
+            };
+
+            for label in diagnostic.secondary() {
+                remapped = remapped.with_secondary(label.span, label.message.clone());
+            }
+
+            for (index, span) in import_spans.iter().enumerate() {
+                if index != primary_index {
+                    remapped = remapped
+                        .with_secondary(*span, "Another imported `main` enters through this use");
+                }
+            }
+
+            for note in diagnostic.notes() {
+                remapped = remapped.with_note(note.clone());
+            }
+
+            if let Some(help) = diagnostic.help() {
+                remapped = remapped.with_help(help.clone());
+            }
+
+            remapped
+        })
+        .collect()
 }
 
 fn items_contain_main(items: &[parse::Item]) -> bool {
@@ -184,79 +259,4 @@ fn is_duplicate_main(diagnostic: &CompilerDiagnostic) -> bool {
         diagnostic.error(),
         CompilerError::FunctionRedefined { name } if name.as_str() == "main"
     )
-}
-
-pub(super) fn remap_imported_main_diagnostics(
-    diagnostics: &DiagnosticManager,
-    program: &parse::Program,
-    current_source: &CanonSourceFile,
-    dependencies: &DependencyMap,
-    unstable_features: &UnstableFeatures,
-) -> Vec<CompilerDiagnostic> {
-    if !diagnostics.diagnostics().iter().any(is_duplicate_main) {
-        return diagnostics.diagnostics().to_vec();
-    }
-    let Some(sources) = diagnostics.sources() else {
-        return diagnostics.diagnostics().to_vec();
-    };
-
-    let mut import_spans = Vec::new();
-    imported_main_spans(
-        program.items(),
-        current_source,
-        dependencies,
-        unstable_features,
-        sources,
-        &mut import_spans,
-    );
-    import_spans.sort_unstable_by_key(|span| (span.file_id, span.start, span.end));
-    import_spans.dedup();
-    if import_spans.is_empty() {
-        return diagnostics.diagnostics().to_vec();
-    }
-
-    let mut duplicate_index = 0;
-    diagnostics
-        .diagnostics()
-        .iter()
-        .map(|diagnostic| {
-            if !is_duplicate_main(diagnostic) {
-                return diagnostic.clone();
-            }
-
-            let primary_index = duplicate_index.min(import_spans.len() - 1);
-            duplicate_index += 1;
-
-            let import_span = import_spans[primary_index];
-            let mut remapped = match diagnostic.severity() {
-                CompilerSeverity::Error => {
-                    CompilerDiagnostic::new(diagnostic.error().clone(), import_span)
-                }
-                CompilerSeverity::Warning => {
-                    CompilerDiagnostic::warning(diagnostic.error().clone(), import_span)
-                }
-            };
-
-            for label in diagnostic.secondary() {
-                remapped = remapped.with_secondary(label.span, label.message.clone());
-            }
-
-            for (index, span) in import_spans.iter().enumerate() {
-                if index != primary_index {
-                    remapped = remapped
-                        .with_secondary(*span, "Another imported `main` enters through this use");
-                }
-            }
-
-            for note in diagnostic.notes() {
-                remapped = remapped.with_note(note.clone());
-            }
-
-            if let Some(help) = diagnostic.help() {
-                remapped = remapped.with_help(help.clone());
-            }
-
-            remapped
-        })
-        .collect()
 }

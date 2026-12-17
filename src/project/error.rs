@@ -2,6 +2,7 @@ use std::path::PathBuf;
 
 use smplx_build::CONFIG_FILENAME;
 use smplx_build::error::BuildError;
+
 use thiserror::Error;
 
 #[derive(Debug, Error)]

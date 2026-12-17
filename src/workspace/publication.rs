@@ -1,11 +1,12 @@
 use tower_lsp_server::lsp_types::{Diagnostic, Uri};
 
-use super::diagnostics::DiagnosticBundle;
-use super::{AnalysisGeneration, DiagnosticUpdate, RootAnalysis, WorkspaceState};
 use crate::analysis::AnalysisSnapshot;
 
+use super::diagnostics::DiagnosticBundle;
+use super::{AnalysisGeneration, DiagnosticUpdate, RootAnalysis, WorkspaceState};
+
 impl WorkspaceState {
-    pub(super) fn store_root(
+    pub fn store_root(
         &mut self,
         uri: &Uri,
         snapshot: AnalysisSnapshot,
@@ -30,7 +31,7 @@ impl WorkspaceState {
         self.updates(affected)
     }
 
-    pub(super) fn remove(&mut self, uri: &Uri) -> Vec<DiagnosticUpdate> {
+    pub fn remove(&mut self, uri: &Uri) -> Vec<DiagnosticUpdate> {
         let mut affected = self.reported_files(uri);
         self.roots.remove(uri);
 

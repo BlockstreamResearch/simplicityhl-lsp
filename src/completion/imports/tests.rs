@@ -4,10 +4,11 @@ use simplicityhl::{UnstableFeature, UnstableFeatures};
 use tempfile::TempDir;
 use tower_lsp_server::lsp_types::CompletionItem;
 
-use super::context::Query;
-use super::*;
 use crate::config::ProjectSettings;
 use crate::project::ProjectContext;
+
+use super::context::Query;
+use super::*;
 
 /// A temporary Simplex project with an empty `Simplex.toml`, completing in `simf/main.simf`.
 struct Project {
