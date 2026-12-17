@@ -1,12 +1,22 @@
+use std::collections::HashMap;
 use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
-use simplicityhl::UnstableFeatures;
-use simplicityhl::error::Location as CompilerLocation;
+use simplicityhl::error::{
+    Diagnostic as CompilerDiagnostic, DiagnosticManager, Error as CompilerError,
+    Location as CompilerLocation, Span,
+};
+use simplicityhl::parse::ParseFromStrWithErrors;
+use simplicityhl::{UnstableFeatures, parse};
 use smplx_build::CONFIG_FILENAME;
 use tempfile::TempDir;
+use tower_lsp_server::UriExt;
+use tower_lsp_server::lsp_types::Uri;
 
 use super::*;
 
+use crate::config::{Settings, Target};
 use crate::workspace::WorkspaceState;
 
 fn temp_project(source: &str) -> (TempDir, PathBuf) {
