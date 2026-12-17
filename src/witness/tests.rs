@@ -1,3 +1,5 @@
+use tower_lsp_server::lsp_types::{Position, Range};
+
 use super::*;
 
 #[test]
