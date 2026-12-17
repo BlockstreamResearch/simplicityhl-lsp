@@ -5,11 +5,12 @@ use std::sync::{Arc as StdArc, Mutex as StdMutex};
 
 use smplx_build::CONFIG_FILENAME;
 use tempfile::TempDir;
-use tokio::sync::Notify;
+use tokio::sync::{Notify, RwLock};
 use tower_lsp_server::UriExt;
 use tower_lsp_server::lsp_types::Uri;
 
-use super::*;
+use super::backend::ServerConfig;
+use super::transaction::DiagnosticTransaction;
 use crate::analysis::AnalysisSnapshot;
 use crate::config::Settings;
 use crate::workspace::{AnalysisInput, DiagnosticUpdate, WorkspaceState};
