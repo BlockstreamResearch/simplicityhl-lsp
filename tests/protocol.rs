@@ -91,9 +91,11 @@ fn argument_diagnostics_follow_document_versions_over_stdio() {
     assert_eq!(diagnostics.len(), 1, "{invalid}");
     assert_eq!(diagnostics[0]["severity"], 1);
     assert_eq!(diagnostics[0]["source"], "simplicityhl");
-    assert!(diagnostics[0]["message"]
-        .as_str()
-        .is_some_and(|message| message.contains("Name `LIMIT` is assigned twice")));
+    assert!(
+        diagnostics[0]["message"]
+            .as_str()
+            .is_some_and(|message| message.contains("Name `LIMIT` is assigned twice"))
+    );
 
     server.notify(
         "textDocument/didChange",
@@ -105,6 +107,46 @@ fn argument_diagnostics_follow_document_versions_over_stdio() {
 
     let valid = server.diagnostics(&arguments_uri, 2);
     assert_eq!(valid["params"]["diagnostics"], json!([]));
+    server.shutdown();
+}
+
+#[test]
+fn witness_diagnostics_follow_the_program_over_stdio() {
+    let program = |ty: &str| format!("fn main() {{ let a: {ty} = witness::A; }}");
+    let root = TempDir::new().expect("workspace");
+    let program_path = root.path().join("contract.simf");
+
+    fs::write(&program_path, program("u32")).expect("write program");
+
+    let program_uri = file_uri(&program_path);
+    let witness_uri = file_uri(&root.path().join("contract.wit"));
+
+    let mut server = LspProcess::spawn();
+    server.initialize(&file_uri(root.path()), &json!({}));
+
+    let open = |uri: &str, text: &str| json!({ "textDocument": { "uri": uri, "languageId": "", "version": 1, "text": text } });
+    let expect_mismatches = |server: &mut LspProcess, count: usize| {
+        let published = server.diagnostics(&witness_uri, 1);
+        let items = published["params"]["diagnostics"].as_array();
+        assert_eq!(items.map(Vec::len), Some(count), "{published}");
+    };
+
+    // The program is not open, so its declarations come from the disk.
+    let witness = r#"{"A":{"value":"1","type":"u16"}}"#;
+    server.notify("textDocument/didOpen", &open(&witness_uri, witness));
+    expect_mismatches(&mut server, 1);
+
+    // Unsaved edits of the program update the diagnostics of its open files.
+    server.notify("textDocument/didOpen", &open(&program_uri, &program("u16")));
+    expect_mismatches(&mut server, 0);
+
+    // Closing the program discards the edits, so the version on disk applies again.
+    server.notify(
+        "textDocument/didClose",
+        &json!({ "textDocument": { "uri": program_uri } }),
+    );
+    expect_mismatches(&mut server, 1);
+
     server.shutdown();
 }
 

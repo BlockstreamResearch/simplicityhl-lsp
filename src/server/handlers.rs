@@ -1,8 +1,8 @@
-use ropey::Rope;
-use serde_json::Value;
-
+use std::path::Path;
 use std::sync::Arc;
 
+use ropey::Rope;
+use serde_json::Value;
 use tower_lsp_server::jsonrpc::Result;
 use tower_lsp_server::lsp_types::{
     CompletionItem, CompletionParams, CompletionResponse, DidChangeConfigurationParams,
@@ -17,7 +17,7 @@ use tower_lsp_server::lsp_types::{
 };
 use tower_lsp_server::{LanguageServer, UriExt};
 
-use simplicityhl::UnstableFeature;
+use simplicityhl::{AbiMeta, UnstableFeature};
 use smplx_build::CONFIG_FILENAME;
 
 use crate::analysis::AnalysisSnapshot;
@@ -187,6 +187,9 @@ impl LanguageServer for Backend {
         // editor keeps showing the diagnostics published for a file that is no longer open.
         self.run_diagnostic_transaction(|workspace| workspace.remove_if_current(&uri, generation))
             .await;
+
+        // The program on disk applies again to its open `.wit` and `.args` files.
+        self.revalidate_witnesses_of(&uri).await;
     }
 
     /// Semantic highlighting: marks function names and the `jet::` namespace on top of the
@@ -479,6 +482,25 @@ impl Backend {
             return;
         }
 
+        // Analyze program
+        self.on_change_program(&params, path).await;
+
+        // Revalidate (.args or .wit) after program change
+        self.revalidate_witnesses_of(&params.uri).await;
+    }
+
+    /// Analyze a `.simf` program and store the result, its `AbiMeta` included if the program
+    /// compiles, unless a newer event for the document arrived in the meantime.
+    async fn on_change_program(&self, params: &AnalysisInput, path: &Path) {
+        let snapshot = self.analyze(&params.text, path).await;
+
+        self.run_diagnostic_transaction(|workspace| {
+            workspace.replace_if_current(&params.uri, snapshot, params.version, params.generation)
+        })
+        .await;
+    }
+
+    async fn analyze(&self, text: &str, path: &Path) -> AnalysisSnapshot {
         let (settings, workspace_roots) = {
             let config = self.config.read().await;
             (config.settings.clone(), config.workspace_roots.clone())
@@ -488,18 +510,24 @@ impl Backend {
         // so hover, completion, etc. wait until it returns. Small contracts analyze quickly
         // enough today. If this becomes slow, run it in `spawn_blocking` and debounce
         // `did_change`.
-        let snapshot = AnalysisSnapshot::analyze(&params.text, path, &settings, &workspace_roots);
-        self.run_diagnostic_transaction(|workspace| {
-            workspace.replace_if_current(&params.uri, snapshot, params.version, params.generation)
-        })
-        .await;
+        AnalysisSnapshot::analyze(text, path, &settings, &workspace_roots)
     }
 
     /// Validate witness (`.wit` and `.args`) files
     async fn on_change_witness(&self, params: AnalysisInput) {
+        let Some(path) = params.uri.to_file_path() else {
+            return;
+        };
+
         // Parsing is input-dependent work. Keep it outside the global diagnostic gate and
         // workspace write lock; the generation check below safely discards stale results.
-        let diagnostics = crate::witness::validate(&params.text);
+        let mut diagnostics = crate::witness::validate(&params.text);
+        if diagnostics.is_empty()
+            && let Some(abi) = self.program_abi(&params.uri).await
+        {
+            diagnostics = crate::witness::validate_against_program(&params.text, &path, &abi);
+        }
+
         self.run_diagnostic_transaction(|workspace| {
             workspace.diagnostics_if_current(
                 params.uri.clone(),
@@ -509,5 +537,34 @@ impl Backend {
             )
         })
         .await;
+    }
+
+    /// Names and types declared by the program that the witness or arguments file at `uri`
+    /// belongs to. `None` if there is no such program, or it does not compile.
+    async fn program_abi(&self, uri: &Uri) -> Option<AbiMeta> {
+        let program = crate::witness::program_uri(uri)?;
+
+        // An open program may have unsaved edits, so it takes precedence over the disk.
+        if let Some(snapshot) = self.workspace.read().await.get(&program) {
+            return snapshot.abi.clone();
+        }
+
+        let path = program.to_file_path()?;
+        let text = std::fs::read_to_string(&path).ok()?;
+
+        self.analyze(&text, &path).await.abi
+    }
+
+    /// Validate the open witness and arguments files of `program` again after it changed.
+    async fn revalidate_witnesses_of(&self, program: &Uri) {
+        let documents = self
+            .workspace
+            .write()
+            .await
+            .begin_witness_reanalysis(program);
+
+        for input in documents {
+            self.on_change_witness(input).await;
+        }
     }
 }

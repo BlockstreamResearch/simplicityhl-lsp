@@ -11,7 +11,7 @@ use simplicityhl::error::{
 };
 use simplicityhl::parse::ParseFromStrWithErrors;
 use simplicityhl::source::CanonSourceFile;
-use simplicityhl::{TemplateAst, UnstableFeature, parse};
+use simplicityhl::{AbiMeta, TemplateAst, UnstableFeature, parse};
 
 use crate::config::{CompilerOptions, Settings, Target};
 use crate::project::ProjectContext;
@@ -34,6 +34,8 @@ pub struct AnalysisSnapshot {
     pub text: Rope,
     /// Compiler errors and warnings, for the root and the files it imports.
     pub compiler_diagnostics: Vec<CompilerDiagnostic>,
+    /// Types of the program's witnesses and parameters, or `None` if it does not compile.
+    pub abi: Option<AbiMeta>,
     /// Chain whose jets the program was checked against.
     pub target: Target,
     /// Calls are resolved in the scope where they're written (see `resolve_custom_call`)
@@ -48,6 +50,7 @@ impl AnalysisSnapshot {
             sources: SourceSet::root(uri, text.clone()),
             text,
             compiler_diagnostics: Vec::new(),
+            abi: None,
             target: Target::default(),
             call_scopes: HashMap::new(),
         }
@@ -132,6 +135,8 @@ impl AnalysisSnapshot {
         ) {
             Ok(template_ast) => {
                 snapshot.populate_visible_functions(&template_ast);
+                snapshot.abi = template_ast.generate_abi_meta().ok();
+
                 template_ast.diagnostics().diagnostics().to_vec()
             }
             Err(diagnostics) => {
