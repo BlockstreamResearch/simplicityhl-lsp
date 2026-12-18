@@ -1,3 +1,4 @@
+use simplicityhl::lexer::{self, Token};
 use simplicityhl::parse::CallName;
 use tower_lsp_server::lsp_types::{
     self, MarkupContent, MarkupKind, ParameterInformation, ParameterLabel, Position, SignatureHelp,
@@ -25,12 +26,11 @@ pub fn at(
     }
 
     let cursor = position_to_offset(position, &snapshot.text)?;
-    let line_start = snapshot.text.try_line_to_byte(line_index)?;
-    let line = snapshot
+    let before_cursor = snapshot
         .text
-        .get_byte_slice(line_start..cursor)
-        .ok_or_else(|| LspError::Internal("Cursor is outside the current line".to_string()))?;
-    let Some((function_name, active_parameter)) = call_context(&line.to_string()) else {
+        .get_byte_slice(..cursor)
+        .ok_or_else(|| LspError::Internal("Cursor is outside the document".to_string()))?;
+    let Some((function_name, active_parameter)) = call_context(&before_cursor.to_string()) else {
         return Ok(None);
     };
 
@@ -54,74 +54,90 @@ pub fn at(
     }))
 }
 
-/// Find the innermost unclosed function call and its active argument.
-fn call_context(line: &str) -> Option<(String, u32)> {
+/// Find the innermost call left open at the end of `text`, and its active argument.
+///
+/// The search may cross lines, but not the start of the statement or block it ends in, so an
+/// unclosed `(` of an earlier statement doesn't count.
+fn call_context(text: &str) -> Option<(String, u32)> {
+    // The lexer gives up on an unknown character at the very end of its input.
+    let text = format!("{text}\n");
+    let tokens: Vec<Token> = lexer::lex(0, &text, 0)
+        .0?
+        .into_iter()
+        .map(|(token, _)| token)
+        .collect();
+
     let mut parenthesis_depth = 0;
     let mut bracket_depth = 0;
     let mut angle_depth = 0;
+    let mut brace_depth = 0;
     let mut comma_count = 0;
-    let open_parenthesis = line
-        .char_indices()
-        .rev()
-        .find_map(|(position, character)| {
-            match character {
-                ')' => parenthesis_depth += 1,
-                '(' if parenthesis_depth > 0 => parenthesis_depth -= 1,
-                '(' => return Some(position),
-                ']' => bracket_depth += 1,
-                '[' if bracket_depth > 0 => bracket_depth -= 1,
-                '>' => angle_depth += 1,
-                '<' if angle_depth > 0 => angle_depth -= 1,
-                ',' if parenthesis_depth == 0 && bracket_depth == 0 && angle_depth == 0 => {
-                    comma_count += 1;
-                }
-                _ => {}
+    for (index, token) in tokens.iter().enumerate().rev() {
+        match token {
+            Token::RParen => parenthesis_depth += 1,
+            Token::LParen if parenthesis_depth > 0 => parenthesis_depth -= 1,
+            Token::LParen => {
+                return function_name(&tokens[..index]).map(|name| (name, comma_count));
             }
-            None
-        })?;
-
-    function_name(&line[..open_parenthesis]).map(|name| (name, comma_count))
+            Token::RBracket => bracket_depth += 1,
+            Token::LBracket if bracket_depth > 0 => bracket_depth -= 1,
+            Token::RAngle => angle_depth += 1,
+            Token::LAngle if angle_depth > 0 => angle_depth -= 1,
+            Token::RBrace => brace_depth += 1,
+            Token::LBrace if brace_depth > 0 => brace_depth -= 1,
+            // The start of the statement or item the cursor is in.
+            Token::LBrace
+            | Token::Semi
+            | Token::Let
+            | Token::Fn
+            | Token::Type
+            | Token::Const
+            | Token::Use
+            | Token::Mod
+            | Token::Enum
+            | Token::Pub
+                if brace_depth == 0 =>
+            {
+                return None;
+            }
+            Token::Comma
+                if parenthesis_depth == 0
+                    && bracket_depth == 0
+                    && angle_depth == 0
+                    && brace_depth == 0 =>
+            {
+                comma_count += 1;
+            }
+            _ => {}
+        }
+    }
+    None
 }
 
-/// Extract an identifier, qualified name, or generic callable before `(`.
-fn function_name(text: &str) -> Option<String> {
-    let trimmed = text.trim_end();
-    let without_generics = if trimmed.ends_with('>') {
+/// The name of the function called by `tokens`, which end before its `(`, without generic
+/// arguments.
+fn function_name(tokens: &[Token]) -> Option<String> {
+    let mut end = tokens.len();
+    if let Some(Token::RAngle) = tokens.last() {
         let mut depth = 0usize;
-        let start = trimmed
-            .char_indices()
-            .rev()
-            .find_map(|(position, character)| {
-                match character {
-                    '>' => depth += 1,
-                    '<' => {
-                        depth = depth.saturating_sub(1);
-                        if depth == 0 {
-                            return Some(position);
-                        }
-                    }
-                    _ => {}
-                }
-                None
-            });
-        start.map_or(trimmed, |position| {
-            let before = &trimmed[..position];
-            before.strip_suffix("::").unwrap_or(before)
-        })
-    } else {
-        trimmed
-    };
+        end = tokens.iter().rposition(|token| {
+            match token {
+                Token::RAngle => depth += 1,
+                Token::LAngle => depth = depth.saturating_sub(1),
+                _ => {}
+            }
+            depth == 0
+        })?;
+        if let Some(Token::DoubleColon) = tokens[..end].last() {
+            end -= 1;
+        }
+    }
 
-    let start = without_generics
-        .char_indices()
-        .rev()
-        .take_while(|(_, character)| {
-            character.is_alphanumeric() || *character == '_' || *character == ':'
-        })
-        .map(|(position, _)| position)
-        .last()?;
-    let name = without_generics[start..].trim_start_matches(':');
-    (!name.is_empty()).then(|| name.to_string())
+    match tokens[..end].last()? {
+        Token::Ident(name) | Token::Macro(name) => Some((*name).to_string()),
+        Token::Jet(name) => Some(format!("jet::{name}")),
+        _ => None,
+    }
 }
 
 fn signature_information(template: &completion::types::FunctionTemplate) -> SignatureInformation {
@@ -178,42 +194,109 @@ mod tests {
     use super::*;
     use tower_lsp_server::UriExt;
 
-    #[test]
-    fn extracts_callable_names() {
-        let cases = [
-            ("foo", Some("foo")),
-            ("my_func", Some("my_func")),
-            ("jet::add_32", Some("jet::add_32")),
-            ("fold::<f, 8>", Some("fold")),
-            ("unwrap_left::<u8>", Some("unwrap_left")),
-            ("let x = foo", Some("foo")),
-            ("é; fold::<f, 8>", Some("fold")),
-            ("", None),
-        ];
+    fn assert_call_contexts(cases: &[(&str, Option<(&str, u32)>)]) {
         for (text, expected) in cases {
-            assert_eq!(function_name(text).as_deref(), expected);
+            assert_eq!(
+                call_context(text),
+                expected.map(|(name, index)| (name.to_string(), index)),
+                "{text:?}"
+            );
         }
     }
 
     #[test]
+    fn extracts_callable_names() {
+        assert_call_contexts(&[
+            ("foo(", Some(("foo", 0))),
+            ("my_func(", Some(("my_func", 0))),
+            ("jet::add_32(", Some(("jet::add_32", 0))),
+            ("fold::<f, 8>(", Some(("fold", 0))),
+            ("unwrap_left::<u8>(", Some(("unwrap_left", 0))),
+            ("<u32>::into(", Some(("into", 0))),
+            ("assert!(", Some(("assert!", 0))),
+            ("let x = foo(", Some(("foo", 0))),
+            ("é; fold::<f, 8>(", Some(("fold", 0))),
+            ("(", None),
+        ]);
+    }
+
+    #[test]
     fn finds_nested_call_context_and_active_parameter() {
-        let cases = [
+        assert_call_contexts(&[
             ("foo(", Some(("foo", 0))),
             ("foo(a, ", Some(("foo", 1))),
             ("foo(a, b, ", Some(("foo", 2))),
             ("outer(inner(x), ", Some(("outer", 1))),
+            ("outer(inner(x, ", Some(("inner", 1))),
+            ("foo((a, b), [c, d], fold::<f, 2>(e), ", Some(("foo", 3))),
             ("jet::add_32(a, ", Some(("jet::add_32", 1))),
             ("add(é, ", Some(("add", 1))),
             ("sum(日本, ", Some(("sum", 1))),
             ("f(éé", Some(("f", 0))),
             ("let x = 5", None),
-        ];
-        for (line, expected) in cases {
-            assert_eq!(
-                call_context(line),
-                expected.map(|(name, index)| (name.to_string(), index))
-            );
-        }
+        ]);
+    }
+
+    #[test]
+    fn finds_calls_split_across_lines() {
+        assert_call_contexts(&[
+            ("let x: u32 = add(\n", Some(("add", 0))),
+            ("let x: u32 = add(\n    1,\n    ", Some(("add", 1))),
+            (
+                "let x: u32 = add( // first (\n    1, // second, third\n",
+                Some(("add", 1)),
+            ),
+            ("let x: u32 = add(\n    1, /* ( */\n", Some(("add", 1))),
+            (
+                "add(1, {\n    let y: u32 = 2;\n    y\n}, ",
+                Some(("add", 2)),
+            ),
+            ("match x {\n    Left(a) => add(a, ", Some(("add", 1))),
+            (
+                "add(match x {\n    Left(a) => a,\n    Right(b) => b,\n}, ",
+                Some(("add", 1)),
+            ),
+            ("unwrap_left::<Either<u8, u16>>(", Some(("unwrap_left", 0))),
+            ("add(1, /", Some(("add", 1))),
+            ("add(1, x.", Some(("add", 1))),
+        ]);
+    }
+
+    #[test]
+    fn ignores_calls_left_open_by_earlier_statements() {
+        assert_call_contexts(&[
+            (
+                "let a: u32 = jet::add_32(1,  // unfinished\nlet b: u32 = 5;\n",
+                None,
+            ),
+            ("let a: u32 = add(1, 2);\n", None),
+            ("add(1,\nfn main() {\n    ", None),
+            ("add(1, {\n    ", None),
+            ("// add(1,\n", None),
+            ("let a: u32 = add(1,\nlet b: u32 = ", None),
+            ("let a: u32 = add(1,\nfn bar() -> u32 ", None),
+            ("add(1,\ntype T = u32", None),
+            ("let a: u32 = add(1, // 2,\n", Some(("add", 1))),
+        ]);
+    }
+
+    #[test]
+    fn signature_help_finds_a_call_on_an_earlier_line() {
+        let source =
+            "fn main() {\n    let x: u32 = jet::add_32(\n        1,\n        \n    );\n}\n";
+        let snapshot = AnalysisSnapshot::new(
+            tower_lsp_server::lsp_types::Uri::from_file_path(
+                std::env::temp_dir().join("signature.simf"),
+            )
+            .unwrap(),
+            ropey::Rope::from_str(source),
+        );
+        let help = at(&snapshot, Position::new(3, 8))
+            .expect("valid cursor")
+            .expect("jet signature");
+
+        assert_eq!(help.active_parameter, Some(1));
+        assert!(help.signatures[0].label.starts_with("fn add_32("));
     }
 
     #[test]
