@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use tower_lsp_server::lsp_types::{Diagnostic, Location, Uri};
 
-use crate::analysis::AnalysisSnapshot;
+use crate::analysis::{AnalysisSnapshot, Functions};
 use crate::navigation::FunctionIdentity;
 
 use super::diagnostics::DiagnosticBundle;
@@ -27,6 +27,8 @@ pub struct DocumentState {
 #[derive(Debug)]
 pub struct RootAnalysis {
     pub snapshot: AnalysisSnapshot,
+    /// See [`AnalysisSnapshot::functions_for_typing`].
+    pub functions_for_typing: Functions,
     /// Diagnostics this analysis produced, grouped by the file they belong to.
     pub diagnostics: DiagnosticBundle,
     /// The ticket this analysis started with, compared with [`DocumentState::generation`]
@@ -63,6 +65,13 @@ impl WorkspaceState {
     /// The latest finished analysis of an open document.
     pub fn get(&self, uri: &Uri) -> Option<&AnalysisSnapshot> {
         self.roots.get(uri).map(|root| &root.snapshot)
+    }
+
+    /// Functions for completion and signature help, including ones known only from an earlier
+    /// analysis. Their spans may be stale: anything that needs positions must use
+    /// [`AnalysisSnapshot::functions`].
+    pub(crate) fn functions_for_typing(&self, uri: &Uri) -> Option<&Functions> {
+        self.roots.get(uri).map(|root| &root.functions_for_typing)
     }
 
     /// The latest finished analysis of every open document.

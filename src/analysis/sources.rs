@@ -32,6 +32,18 @@ impl Functions {
         self.0.values().map(|(function, _)| function)
     }
 
+    /// Keep only the functions for which `keep`, given the name and the function, is true.
+    pub fn retain(&mut self, mut keep: impl FnMut(&str, &parse::Function) -> bool) {
+        self.0.retain(|name, (function, _)| keep(name, function));
+    }
+
+    /// Add the functions of `other` whose names aren't taken yet.
+    pub fn extend_missing(&mut self, other: Functions) {
+        for (name, entry) in other.0 {
+            self.0.entry(name).or_insert(entry);
+        }
+    }
+
     pub fn functions_and_docs(&self) -> Vec<(&parse::Function, &str)> {
         self.0
             .values()

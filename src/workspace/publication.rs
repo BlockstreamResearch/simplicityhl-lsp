@@ -19,10 +19,14 @@ impl WorkspaceState {
         affected.extend(diagnostics.uris().cloned());
         affected.push(uri.clone());
 
+        let previous = self.roots.remove(uri);
+        let functions_for_typing =
+            snapshot.functions_for_typing(previous.map(|root| root.functions_for_typing));
         self.roots.insert(
             uri.clone(),
             RootAnalysis {
                 snapshot,
+                functions_for_typing,
                 diagnostics,
                 generation,
                 version,
