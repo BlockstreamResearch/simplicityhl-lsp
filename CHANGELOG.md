@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fixed completion and signature help losing functions while a file doesn't parse
+
 ## 0.11.0 - 2026-12-16
 
 - Added Bitcoin and Core support, with the `target` setting

@@ -1,4 +1,5 @@
 mod diagnostics;
+mod functions;
 mod publication;
 mod references;
 mod support;

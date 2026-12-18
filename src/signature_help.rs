@@ -4,13 +4,14 @@ use tower_lsp_server::lsp_types::{
     SignatureInformation,
 };
 
-use crate::analysis::AnalysisSnapshot;
+use crate::analysis::{AnalysisSnapshot, Functions};
 use crate::completion;
 use crate::error::LspError;
 use crate::text::position_to_offset;
 
 pub fn at(
     snapshot: &AnalysisSnapshot,
+    functions: &Functions,
     position: Position,
 ) -> Result<Option<SignatureHelp>, LspError> {
     let line_index = usize::try_from(position.line)?;
@@ -38,7 +39,7 @@ pub fn at(
         completion::jet::template(snapshot.target, jet_name)
             .as_ref()
             .map(signature_information)
-    } else if let Some((function, documentation)) = snapshot.functions.get(&function_name) {
+    } else if let Some((function, documentation)) = functions.get(&function_name) {
         Some(signature_information(&completion::function_to_template(
             function,
             documentation,
@@ -226,13 +227,17 @@ mod tests {
             .unwrap(),
             ropey::Rope::from_str(source),
         );
-        let help = at(&snapshot, Position::new(0, 18))
+        let help = at(&snapshot, &snapshot.functions, Position::new(0, 18))
             .expect("valid UTF-16 cursor")
             .expect("jet signature");
 
         assert_eq!(help.active_parameter, Some(1));
         assert!(help.signatures[0].label.starts_with("fn add_32("));
-        assert!(at(&snapshot, Position::new(0, 1)).is_err());
-        assert!(at(&snapshot, Position::new(0, 19)).unwrap().is_none());
+        assert!(at(&snapshot, &snapshot.functions, Position::new(0, 1)).is_err());
+        assert!(
+            at(&snapshot, &snapshot.functions, Position::new(0, 19))
+                .unwrap()
+                .is_none()
+        );
     }
 }
