@@ -3,6 +3,7 @@ use std::sync::Arc;
 use tower_lsp_server::lsp_types::{Diagnostic, Uri};
 
 use crate::analysis::AnalysisSnapshot;
+use crate::witness;
 
 use super::{AnalysisGeneration, AnalysisInput, DiagnosticUpdate, DocumentState, WorkspaceState};
 
@@ -68,6 +69,15 @@ impl WorkspaceState {
     pub(crate) fn begin_reanalysis(&mut self) -> Vec<AnalysisInput> {
         self.documents
             .iter_mut()
+            .filter_map(|(uri, state)| state.ticket(uri))
+            .collect()
+    }
+
+    /// Tickets for the open witness and arguments files that belong to `program`.
+    pub(crate) fn begin_witness_reanalysis(&mut self, program: &Uri) -> Vec<AnalysisInput> {
+        self.documents
+            .iter_mut()
+            .filter(|(uri, _)| witness::program_uri(uri).as_ref() == Some(program))
             .filter_map(|(uri, state)| state.ticket(uri))
             .collect()
     }

@@ -1,158 +1,171 @@
 use std::collections::HashMap;
+use std::path::Path;
 
-use tower_lsp_server::lsp_types::{Diagnostic, Position, Range};
+use ropey::Rope;
+use tower_lsp_server::lsp_types::{Diagnostic, DiagnosticSeverity, Range, Uri};
 
-/// Validate a witness (`.wit`) document and return diagnostics in LSP coordinates.
-pub fn validate(text: &str) -> Vec<Diagnostic> {
-    let json: serde_json::Value = match serde_json::from_str(text) {
-        Ok(value) => value,
-        Err(error) => {
-            let position = json_error_position(text, &error);
-            return vec![Diagnostic::new_simple(
-                Range::new(
-                    position,
-                    Position::new(position.line, position.character.saturating_add(1)),
-                ),
-                format!("JSON syntax error: {error}"),
-            )];
+use simplicityhl::error::DiagnosticManager;
+use simplicityhl::{
+    AbiMeta, Arguments, Parameters, ResolvedType, TemplateProgramWitness, UnresolvedValues,
+    WitnessTypes, WitnessValues,
+};
+
+use super::ranges::{error_range, key_spans, name_range};
+
+const WITNESS_EXT: &str = "wit";
+const ARGS_EXT: &str = "args";
+const PROGRAM_EXT: &str = "simf";
+
+/// In our context witness files are arguments with `.args` extension and witness with `.wit`.
+pub fn is_witness_file(path: &Path) -> bool {
+    WitnessFileKind::from_path(path).is_some()
+}
+
+/// What a witness file holds values for, told by its extension.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WitnessFileKind {
+    /// `.wit`: values for the program's `witness::` names.
+    Witness,
+    /// `.args`: values for the program's `param::` names.
+    Arguments,
+}
+
+impl WitnessFileKind {
+    /// The kind of the file at `path`, or `None` if it is not a witness file.
+    pub fn from_path(path: &Path) -> Option<Self> {
+        Self::from_extension(path.extension()?.to_str()?)
+    }
+
+    fn from_extension(extension: &str) -> Option<Self> {
+        if extension.eq_ignore_ascii_case(WITNESS_EXT) {
+            Some(Self::Witness)
+        } else if extension.eq_ignore_ascii_case(ARGS_EXT) {
+            Some(Self::Arguments)
+        } else {
+            None
         }
-    };
+    }
 
-    let Some(witnesses) = json.as_object() else {
-        return vec![Diagnostic::new_simple(
-            Range::new(Position::new(0, 0), Position::new(0, 1)),
-            "Witness file must be a JSON object".to_string(),
-        )];
-    };
+    /// Names and types that `program` declares for this kind of file.
+    fn declared(self, program: &AbiMeta) -> &HashMap<TemplateProgramWitness, ResolvedType> {
+        match self {
+            Self::Witness => program.witness_types.as_ref(),
+            Self::Arguments => program.param_types.as_ref(),
+        }
+    }
 
-    let positions = key_positions(text);
-    let mut diagnostics = Vec::new();
-    for (name, value) in witnesses {
-        let Some(witness) = value.as_object() else {
-            push_at_key(
-                &mut diagnostics,
-                &positions,
-                name,
-                format!("Witness '{name}' must be an object with 'value' and 'type' fields"),
-            );
-            continue;
+    /// Error messages of the compiler's checks on `values`, for the `declared` names only.
+    fn resolve_and_check(
+        self,
+        values: UnresolvedValues,
+        declared: HashMap<TemplateProgramWitness, ResolvedType>,
+    ) -> Vec<String> {
+        let mut diagnostics = DiagnosticManager::new();
+
+        let resolved = match self {
+            Self::Witness => {
+                let declared = WitnessTypes::from(declared);
+                values
+                    .resolve::<WitnessValues, _>(&declared)
+                    .map(|witness| witness.is_consistent(&declared, &mut diagnostics))
+            }
+            Self::Arguments => {
+                let declared = Parameters::from(declared);
+                values
+                    .resolve::<Arguments, _>(&declared)
+                    .map(|arguments| arguments.is_consistent(&declared, &mut diagnostics))
+            }
         };
 
-        for field in ["value", "type"] {
-            if !witness.contains_key(field) {
-                push_at_key(
-                    &mut diagnostics,
-                    &positions,
-                    name,
-                    format!("Witness '{name}' is missing required '{field}' field"),
-                );
-            }
+        if let Err(error) = resolved {
+            return vec![error];
         }
+
+        diagnostics
+            .diagnostics()
+            .iter()
+            .map(|diagnostic| diagnostic.error().to_string())
+            .collect()
     }
-    diagnostics
 }
 
-fn push_at_key(
-    diagnostics: &mut Vec<Diagnostic>,
-    positions: &HashMap<String, Position>,
-    key: &str,
-    message: String,
-) {
-    if let Some(&position) = positions.get(key) {
-        diagnostics.push(Diagnostic::new_simple(
-            Range::new(position, position),
+/// The `.simf` program next to a witness or arguments file: `p2pk.wit` belongs to `p2pk.simf`.
+/// Only the extension changes, so the URI matches the program's open document.
+pub fn program_uri(uri: &Uri) -> Option<Uri> {
+    let (base, extension) = uri.as_str().rsplit_once('.')?;
+    if base.ends_with('/') || WitnessFileKind::from_extension(extension).is_none() {
+        return None;
+    }
+
+    format!("{base}.{PROGRAM_EXT}").parse().ok()
+}
+
+/// Validate a witness or arguments (`.wit` or `.args`) document and return diagnostics in LSP coordinates.
+pub fn validate(text: &str) -> Vec<Diagnostic> {
+    let Err(error) = serde_json::from_str::<UnresolvedValues>(text) else {
+        return Vec::new();
+    };
+
+    let context = if error.is_data() {
+        "Invalid SimplicityHL input"
+    } else {
+        "JSON syntax error"
+    };
+
+    vec![Diagnostic {
+        range: error_range(text, &error),
+        severity: Some(DiagnosticSeverity::ERROR),
+        source: Some("simplicityhl".to_string()),
+        message: format!("{context}: {error}"),
+        ..Diagnostic::default()
+    }]
+}
+
+/// Check a document that passed [`validate`] against the names and types its program declares.
+/// Each name is checked on its own, so every bad value is reported at its key.
+pub fn validate_against_program(text: &str, path: &Path, program: &AbiMeta) -> Vec<Diagnostic> {
+    let Some(kind) = WitnessFileKind::from_path(path) else {
+        return Vec::new();
+    };
+
+    let Ok(values) = serde_json::from_str::<UnresolvedValues>(text) else {
+        return Vec::new();
+    };
+
+    let mut declared = kind.declared(program).iter().collect::<Vec<_>>();
+    declared.sort_unstable_by_key(|(name, _)| *name);
+
+    let rope = Rope::from_str(text);
+    let keys = key_spans(text);
+
+    declared
+        .into_iter()
+        .flat_map(|(name, ty)| {
+            let range = name_range(text, name.as_str(), &keys, &rope);
+
+            check_name(kind, &values, name, ty, range)
+        })
+        .collect()
+}
+
+/// Diagnostics at `range` for the value of the declared `name`.
+fn check_name(
+    kind: WitnessFileKind,
+    values: &UnresolvedValues,
+    name: &TemplateProgramWitness,
+    ty: &ResolvedType,
+    range: Range,
+) -> Vec<Diagnostic> {
+    let declared = HashMap::from([(name.clone(), ty.clone())]);
+
+    kind.resolve_and_check(values.clone(), declared)
+        .into_iter()
+        .map(|message| Diagnostic {
+            range,
+            severity: Some(DiagnosticSeverity::ERROR),
+            source: Some("simplicityhl".to_string()),
             message,
-        ));
-    }
-}
-
-// TODO: Replace this scanner with a standard span-aware JSON parser once one can provide decoded
-// top-level object keys together with their original source ranges.
-fn key_positions(text: &str) -> HashMap<String, Position> {
-    let mut positions = HashMap::new();
-    let mut depth = 0_usize;
-    let mut line = 0_usize;
-    let mut utf16_column = 0_usize;
-    let mut expecting_top_level_key = false;
-    let mut in_string = false;
-    let mut escaped = false;
-    let mut string_is_key = false;
-    let mut string_start = 0_usize;
-    let mut string_position = Position::new(0, 0);
-
-    for (byte_index, character) in text.char_indices() {
-        if in_string {
-            if escaped {
-                escaped = false;
-            } else if character == '\\' {
-                escaped = true;
-            } else if character == '"' {
-                in_string = false;
-                if string_is_key {
-                    let quoted = &text[string_start..byte_index + character.len_utf8()];
-                    if let Ok(key) = serde_json::from_str::<String>(quoted) {
-                        positions.insert(key, string_position);
-                    }
-                    expecting_top_level_key = false;
-                }
-            }
-        } else {
-            match character {
-                '"' => {
-                    in_string = true;
-                    string_is_key = depth == 1 && expecting_top_level_key;
-                    string_start = byte_index;
-                    string_position = Position::new(
-                        u32::try_from(line).unwrap_or(u32::MAX),
-                        u32::try_from(utf16_column).unwrap_or(u32::MAX),
-                    );
-                }
-                '{' | '[' => {
-                    depth += 1;
-                    if depth == 1 && character == '{' {
-                        expecting_top_level_key = true;
-                    }
-                }
-                '}' | ']' => {
-                    if depth == 1 {
-                        expecting_top_level_key = false;
-                    }
-                    depth = depth.saturating_sub(1);
-                }
-                ',' if depth == 1 => expecting_top_level_key = true,
-                _ => {}
-            }
-        }
-
-        if character == '\n' {
-            line += 1;
-            utf16_column = 0;
-        } else {
-            utf16_column += character.len_utf16();
-        }
-    }
-
-    positions
-}
-
-fn json_error_position(text: &str, error: &serde_json::Error) -> Position {
-    let line_number = error.line().saturating_sub(1);
-    let byte_column = error.column().saturating_sub(1);
-    let utf16_column = text
-        .lines()
-        .nth(line_number)
-        .map(|line| utf16_column_at_byte(line, byte_column))
-        .unwrap_or_default();
-    Position::new(
-        u32::try_from(line_number).unwrap_or(u32::MAX),
-        u32::try_from(utf16_column).unwrap_or(u32::MAX),
-    )
-}
-
-fn utf16_column_at_byte(line: &str, byte_column: usize) -> usize {
-    let mut boundary = byte_column.min(line.len());
-    while !line.is_char_boundary(boundary) {
-        boundary -= 1;
-    }
-    line[..boundary].encode_utf16().count()
+            ..Diagnostic::default()
+        })
+        .collect()
 }
