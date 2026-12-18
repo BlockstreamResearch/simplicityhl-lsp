@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -18,7 +18,7 @@ use crate::project::ProjectContext;
 use crate::text::{get_comments_from_lines, offset_to_position};
 
 use super::entry_point;
-use super::resolution::collect_use_declarations;
+use super::resolution::{collect_use_declarations, use_items};
 use super::sources::{Functions, SourceSet};
 
 /// Immutable result of analyzing one open root document.
@@ -28,6 +28,9 @@ pub struct AnalysisSnapshot {
     pub functions: Functions,
     /// Whether the root parsed. If not, [`Self::functions`] is empty.
     parsed: bool,
+    /// Whether the compiler returned the resolved program. If not, [`Self::functions`] has only
+    /// the root's own functions.
+    resolved: bool,
     pub use_declarations: Vec<parse::UseDecl>,
     /// Maps a span's `file_id` to the URI and text of the file it belongs to.
     pub sources: SourceSet,
@@ -47,6 +50,7 @@ impl AnalysisSnapshot {
         Self {
             functions: Functions::default(),
             parsed: false,
+            resolved: false,
             use_declarations: Vec::new(),
             sources: SourceSet::root(uri, text.clone()),
             text,
@@ -135,6 +139,7 @@ impl AnalysisSnapshot {
             options.target.jet_hinter(),
         ) {
             Ok(template_ast) => {
+                snapshot.resolved = true;
                 snapshot.populate_visible_functions(&template_ast);
                 template_ast.diagnostics().diagnostics().to_vec()
             }
@@ -155,14 +160,37 @@ impl AnalysisSnapshot {
         snapshot
     }
 
-    /// The functions to offer while typing: [`Self::functions`], or, if the root didn't parse,
-    /// the `previous` result of this method, whose spans may not match the current text.
-    // TODO: Remove once SimplicityHL returns the parse tree of a file with syntax errors (#6).
+    /// The functions to offer while typing: [`Self::functions`], plus what the `previous`
+    /// result of this method knew that the compiler didn't report this time:
+    /// - if the root didn't parse, all of `previous`;
+    /// - if it parsed but its imports weren't resolved, as on a type error, the imported
+    ///   functions of `previous` that a `use` declaration still names.
+    ///
+    /// The spans of functions taken from `previous` may not match the current text.
+    // TODO: Remove once SimplicityHL returns the parse tree of a file with syntax errors (#6),
+    // and the imported functions of a file that fails to type check.
     pub(crate) fn functions_for_typing(&self, previous: Option<Functions>) -> Functions {
-        match previous {
-            Some(previous) if !self.parsed => previous,
-            _ => self.functions.clone(),
+        let Some(mut previous) = previous else {
+            return self.functions.clone();
+        };
+        if !self.parsed {
+            return previous;
         }
+
+        let mut functions = self.functions.clone();
+        if !self.resolved {
+            let imported_names = self
+                .use_declarations
+                .iter()
+                .flat_map(use_items)
+                .map(|(original, alias)| alias.as_ref().unwrap_or(original).as_str())
+                .collect::<HashSet<_>>();
+            previous.retain(|name, function| {
+                function.span().file_id != 0 && imported_names.contains(name)
+            });
+            functions.extend_missing(previous);
+        }
+        functions
     }
 
     /// End an analysis that stopped before type checking, with `message` at the top of the file.
