@@ -10,16 +10,9 @@ use simplicityhl::{
     WitnessTypes, WitnessValues,
 };
 
+use crate::analysis::FileKind;
+
 use super::ranges::{error_range, key_spans, name_range};
-
-const WITNESS_EXT: &str = "wit";
-const ARGS_EXT: &str = "args";
-const PROGRAM_EXT: &str = "simf";
-
-/// In our context witness files are arguments with `.args` extension and witness with `.wit`.
-pub fn is_witness_file(path: &Path) -> bool {
-    WitnessFileKind::from_path(path).is_some()
-}
 
 /// What a witness file holds values for, told by its extension.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -32,18 +25,8 @@ pub enum WitnessFileKind {
 
 impl WitnessFileKind {
     /// The kind of the file at `path`, or `None` if it is not a witness file.
-    pub fn from_path(path: &Path) -> Option<Self> {
-        Self::from_extension(path.extension()?.to_str()?)
-    }
-
-    fn from_extension(extension: &str) -> Option<Self> {
-        if extension.eq_ignore_ascii_case(WITNESS_EXT) {
-            Some(Self::Witness)
-        } else if extension.eq_ignore_ascii_case(ARGS_EXT) {
-            Some(Self::Arguments)
-        } else {
-            None
-        }
+    pub fn from_path(path: impl AsRef<Path>) -> Option<Self> {
+        Self::try_from(FileKind::try_from(path.as_ref()).ok()?).ok()
     }
 
     /// Names and types that `program` declares for this kind of file.
@@ -89,15 +72,38 @@ impl WitnessFileKind {
     }
 }
 
+impl TryFrom<FileKind> for WitnessFileKind {
+    type Error = FileKind;
+
+    fn try_from(kind: FileKind) -> Result<Self, Self::Error> {
+        match kind {
+            FileKind::Witness => Ok(Self::Witness),
+            FileKind::Arguments => Ok(Self::Arguments),
+            FileKind::Program | FileKind::Simplicity => Err(kind),
+        }
+    }
+}
+
+/// Whether `file`, a [`Uri`], a [`Path`] or a [`FileKind`], is a witness or arguments file.
+pub fn is_witness<T>(file: T) -> bool
+where
+    FileKind: TryFrom<T>,
+{
+    matches!(
+        FileKind::try_from(file),
+        Ok(FileKind::Witness | FileKind::Arguments)
+    )
+}
+
 /// The `.simf` program next to a witness or arguments file: `p2pk.wit` belongs to `p2pk.simf`.
 /// Only the extension changes, so the URI matches the program's open document.
 pub fn program_uri(uri: &Uri) -> Option<Uri> {
-    let (base, extension) = uri.as_str().rsplit_once('.')?;
-    if base.ends_with('/') || WitnessFileKind::from_extension(extension).is_none() {
-        return None;
-    }
+    let path = Path::new(uri.as_str());
+    WitnessFileKind::from_path(path)?;
 
-    format!("{base}.{PROGRAM_EXT}").parse().ok()
+    let program = path.with_extension(FileKind::Program.extension());
+
+    program.to_str()?.parse().ok()
 }
 
 /// Validate a witness or arguments (`.wit` or `.args`) document and return diagnostics in LSP coordinates.

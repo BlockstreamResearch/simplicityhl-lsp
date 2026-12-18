@@ -12,6 +12,8 @@ use tower_lsp_server::lsp_types::{
 
 use smplx_build::CONFIG_FILENAME;
 
+use crate::analysis::FileKind;
+
 /// Collect the workspace folders the client opened with, falling back to the
 /// deprecated `root_uri` for clients that do not send folders.
 pub(super) fn workspace_roots(params: &InitializeParams) -> Vec<PathBuf> {
@@ -97,10 +99,12 @@ pub(super) fn initialize_result() -> InitializeResult {
 }
 
 pub(super) fn watched_files() -> Vec<FileSystemWatcher> {
-    ["**/*.simf", format!("**/{CONFIG_FILENAME}").as_str()]
+    let program = format!("**/*.{}", FileKind::Program.extension());
+
+    [program, format!("**/{CONFIG_FILENAME}")]
         .into_iter()
         .map(|glob| FileSystemWatcher {
-            glob_pattern: GlobPattern::String(glob.to_string()),
+            glob_pattern: GlobPattern::String(glob),
             kind: None,
         })
         .collect()
