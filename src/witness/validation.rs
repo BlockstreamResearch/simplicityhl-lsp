@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use ropey::Rope;
-use tower_lsp_server::lsp_types::{Diagnostic, DiagnosticSeverity, Uri};
+use tower_lsp_server::lsp_types::{Diagnostic, DiagnosticSeverity, Range, Uri};
 
 use simplicityhl::error::DiagnosticManager;
 use simplicityhl::{
@@ -10,7 +10,7 @@ use simplicityhl::{
     WitnessTypes, WitnessValues,
 };
 
-use super::utils::{error_range, key_spans, name_range};
+use super::ranges::{error_range, key_spans, name_range};
 
 const WITNESS_EXT: &str = "wit";
 const ARGS_EXT: &str = "args";
@@ -54,9 +54,7 @@ impl WitnessFileKind {
         }
     }
 
-    /// Run the checks the compiler runs before it satisfies (`.wit`) or instantiates (`.args`)
-    /// a program and return their error messages; empty if the values pass. Ignores names
-    /// that are not declared.
+    /// Error messages of the compiler's checks on `values`, for the `declared` names only.
     fn resolve_and_check(
         self,
         values: UnresolvedValues,
@@ -79,12 +77,10 @@ impl WitnessFileKind {
             }
         };
 
-        // Return error after failed `UnresolvedValues::resolve`.
         if let Err(error) = resolved {
             return vec![error];
         }
 
-        // Return diagnostic error after `is_consistent` analysis.
         diagnostics
             .diagnostics()
             .iter()
@@ -93,12 +89,8 @@ impl WitnessFileKind {
     }
 }
 
-/// The program a witness or arguments file belongs to: the file next to it with the same
-/// name and the `.simf` extension, so `p2pk.wit` and `p2pk.args` belong to `p2pk.simf`.
-///
-/// Only the extension of the editor's URI is replaced, so the result is encoded the way the
-/// editor encodes the program's own URI and can be looked up among the open documents.
-/// `None` if `uri` is not a witness or arguments file.
+/// The `.simf` program next to a witness or arguments file: `p2pk.wit` belongs to `p2pk.simf`.
+/// Only the extension changes, so the URI matches the program's open document.
 pub fn program_uri(uri: &Uri) -> Option<Uri> {
     let (base, extension) = uri.as_str().rsplit_once('.')?;
     if base.ends_with('/') || WitnessFileKind::from_extension(extension).is_none() {
@@ -130,9 +122,7 @@ pub fn validate(text: &str) -> Vec<Diagnostic> {
 }
 
 /// Check a document that passed [`validate`] against the names and types its program declares.
-///
-/// The compiler's errors carry no position in the file, and resolving stops at the first bad
-/// value. Checking names separately reports all of them, each at its own key.
+/// Each name is checked on its own, so every bad value is reported at its key.
 pub fn validate_against_program(text: &str, path: &Path, program: &AbiMeta) -> Vec<Diagnostic> {
     let Some(kind) = WitnessFileKind::from_path(path) else {
         return Vec::new();
@@ -151,18 +141,31 @@ pub fn validate_against_program(text: &str, path: &Path, program: &AbiMeta) -> V
     declared
         .into_iter()
         .flat_map(|(name, ty)| {
-            let declared = HashMap::from([(name.clone(), ty.clone())]);
-            let name_range = name_range(text, name.as_str(), &keys, &rope);
+            let range = name_range(text, name.as_str(), &keys, &rope);
 
-            kind.resolve_and_check(values.clone(), declared)
-                .into_iter()
-                .map(move |message| Diagnostic {
-                    range: name_range,
-                    severity: Some(DiagnosticSeverity::ERROR),
-                    source: Some("simplicityhl".to_string()),
-                    message,
-                    ..Diagnostic::default()
-                })
+            check_name(kind, &values, name, ty, range)
+        })
+        .collect()
+}
+
+/// Diagnostics at `range` for the value of the declared `name`.
+fn check_name(
+    kind: WitnessFileKind,
+    values: &UnresolvedValues,
+    name: &TemplateProgramWitness,
+    ty: &ResolvedType,
+    range: Range,
+) -> Vec<Diagnostic> {
+    let declared = HashMap::from([(name.clone(), ty.clone())]);
+
+    kind.resolve_and_check(values.clone(), declared)
+        .into_iter()
+        .map(|message| Diagnostic {
+            range,
+            severity: Some(DiagnosticSeverity::ERROR),
+            source: Some("simplicityhl".to_string()),
+            message,
+            ..Diagnostic::default()
         })
         .collect()
 }

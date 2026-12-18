@@ -7,11 +7,14 @@ use tower_lsp_server::lsp_types::Range;
 
 use crate::text::offset_to_position;
 
-/// Byte span of each top-level key in `text`, by the name it assigns.
-///
-/// `serde_json` finds the top-level values, so nested `value` and `type` fields and braces
-/// inside strings are never mistaken for keys. The key is the `"NAME"` right before the
-/// value's `:`; a key written with escapes, like `"\u0041"`, is not found.
+/// A top-level key of a JSON document and its byte span.
+struct KeySpan {
+    name: String,
+    span: ops::Range<usize>,
+}
+
+/// Byte span of each top-level key in `text`, by the name it assigns. Keys written with
+/// escapes, like `"\u0041"`, are not found.
 pub fn key_spans(text: &str) -> HashMap<String, ops::Range<usize>> {
     let Ok(members) = serde_json::from_str::<HashMap<String, &RawValue>>(text) else {
         return HashMap::default();
@@ -19,16 +22,21 @@ pub fn key_spans(text: &str) -> HashMap<String, ops::Range<usize>> {
 
     members
         .into_iter()
-        .filter_map(|(name, value)| {
-            let value_start = value.get().as_ptr().addr() - text.as_ptr().addr();
-            let before = text[..value_start].trim_end().strip_suffix(':')?.trim_end();
-            let key = format!("\"{name}\"");
-
-            before
-                .ends_with(&key)
-                .then(|| (name, before.len() - key.len()..before.len()))
-        })
+        .filter_map(|(name, value)| key_span(text, name, value))
+        .map(|key| (key.name, key.span))
         .collect()
+}
+
+/// Span of the `"NAME"` right before the `:` of `value`.
+fn key_span(text: &str, name: String, value: &RawValue) -> Option<KeySpan> {
+    let value_start = value.get().as_ptr().addr() - text.as_ptr().addr();
+    let before = text[..value_start].trim_end().strip_suffix(':')?.trim_end();
+    let key_start = before.strip_suffix(&format!("\"{name}\""))?.len();
+
+    Some(KeySpan {
+        name,
+        span: key_start..before.len(),
+    })
 }
 
 /// Range of the key `name`, or of the opening brace if the document does not assign it.
@@ -62,6 +70,7 @@ pub fn error_range(text: &str, error: &serde_json::Error) -> Range {
     Range::new(start, end)
 }
 
+#[inline]
 fn byte_range(rope: &Rope, span: ops::Range<usize>) -> Range {
     Range::new(
         offset_to_position(span.start, rope).unwrap_or_default(),
@@ -69,10 +78,8 @@ fn byte_range(rope: &Rope, span: ops::Range<usize>) -> Range {
     )
 }
 
-/// Convert the position of a JSON error into a byte offset in `text`.
-///
-/// `serde_json` only treats `\n` as a line break, and both its line and its byte column are
-/// 1-based. Either can be reported as 0, hence the saturating subtraction.
+/// Byte offset in `text` of a JSON error. `serde_json` counts lines and byte columns from 1,
+/// but can report either as 0.
 fn json_error_offset(text: &str, error: &serde_json::Error) -> usize {
     const SERDE_OFFSET: usize = 1;
 

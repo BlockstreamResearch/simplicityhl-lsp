@@ -476,21 +476,17 @@ impl Backend {
         };
         let path = path_buf.as_ref();
 
-        // Check if this is a witness or arguments file
         if crate::witness::is_witness_file(path) {
             self.on_change_witness(params).await;
             return;
         }
 
-        // Analyze program
         self.on_change_program(&params, path).await;
 
-        // Revalidate (.args or .wit) after program change
         self.revalidate_witnesses_of(&params.uri).await;
     }
 
-    /// Analyze a `.simf` program and store the result, its `AbiMeta` included if the program
-    /// compiles, unless a newer event for the document arrived in the meantime.
+    /// Analyze a `.simf` program and store the result unless a newer event arrived.
     async fn on_change_program(&self, params: &AnalysisInput, path: &Path) {
         let snapshot = self.analyze(&params.text, path).await;
 

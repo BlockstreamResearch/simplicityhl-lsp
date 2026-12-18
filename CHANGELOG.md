@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Stabilized checks of `.wit` and added validation of `.args` files against their program
+
 ## 0.11.0 - 2026-12-16
 
 - Added Bitcoin and Core support, with the `target` setting
