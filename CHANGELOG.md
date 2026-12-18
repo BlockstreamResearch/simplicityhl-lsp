@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fixed signature help not finding calls split across lines
+
 ## 0.11.0 - 2026-12-16
 
 - Added Bitcoin and Core support, with the `target` setting
