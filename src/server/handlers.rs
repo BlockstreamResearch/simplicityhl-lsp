@@ -27,6 +27,7 @@ use crate::error::LspError;
 use crate::format::{self, FormatError};
 use crate::navigation::ReferenceTarget;
 use crate::project::ProjectContext;
+use crate::simplicity::is_simplicity;
 use crate::text::{offset_to_position, position_to_offset};
 use crate::witness::is_witness;
 use crate::workspace::{AnalysisInput, DiagnosticUpdate, WorkspaceState};
@@ -204,7 +205,7 @@ impl LanguageServer for Backend {
         // TODO: implement semantic token highlight for `.simpl` files
         if FileKind::try_from(uri)
             .ok()
-            .is_none_or(|kind| is_witness(kind) || kind == FileKind::Simplicity)
+            .is_none_or(|kind| is_witness(kind) || is_simplicity(kind))
         {
             return Ok(None);
         }
@@ -230,7 +231,10 @@ impl LanguageServer for Backend {
     ) -> Result<Option<DocumentSymbolResponse>> {
         let uri = &params.text_document.uri;
 
-        if FileKind::try_from(uri).ok().is_none_or(is_witness) {
+        if FileKind::try_from(uri)
+            .ok()
+            .is_none_or(|kind| is_witness(kind) || is_simplicity(kind))
+        {
             return Ok(None);
         }
 
@@ -362,7 +366,10 @@ impl LanguageServer for Backend {
     async fn hover(&self, params: HoverParams) -> Result<Option<Hover>> {
         let uri = &params.text_document_position_params.text_document.uri;
 
-        if FileKind::try_from(uri).ok().is_none_or(is_witness) {
+        if FileKind::try_from(uri)
+            .ok()
+            .is_none_or(|kind| is_witness(kind) || is_simplicity(kind))
+        {
             return Ok(None);
         }
 
@@ -480,9 +487,7 @@ impl Backend {
         let path = path_buf.as_ref();
 
         match FileKind::try_from(path).ok() {
-            // Not analyzed as a program, which would report its syntax as errors.
-            // TODO: implement validation of Simplicity
-            Some(FileKind::Simplicity) => {}
+            Some(FileKind::Simplicity) => self.on_change_simplicity(&params).await,
             Some(FileKind::Witness | FileKind::Arguments) => self.on_change_witness(params).await,
             Some(FileKind::Program) | None => {
                 self.on_change_program(&params, path).await;
@@ -512,6 +517,22 @@ impl Backend {
         // enough today. If this becomes slow, run it in `spawn_blocking` and debounce
         // `did_change`.
         AnalysisSnapshot::analyze(text, path, &settings, &workspace_roots)
+    }
+
+    /// Validate a `.simpl` program, in Simplicity's human-readable encoding. It must not go
+    /// through `.simf` analysis, which would report its syntax as errors.
+    async fn on_change_simplicity(&self, params: &AnalysisInput) {
+        let diagnostics = crate::simplicity::validate(&params.text);
+
+        self.run_diagnostic_transaction(|workspace| {
+            workspace.diagnostics_if_current(
+                params.uri.clone(),
+                diagnostics,
+                params.version,
+                params.generation,
+            )
+        })
+        .await;
     }
 
     /// Validate witness (`.wit` and `.args`) files

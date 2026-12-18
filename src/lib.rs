@@ -9,6 +9,7 @@ mod project;
 mod semantic_tokens;
 mod server;
 mod signature_help;
+mod simplicity;
 mod text;
 mod witness;
 mod workspace;
