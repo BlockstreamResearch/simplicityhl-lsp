@@ -20,7 +20,7 @@ use tower_lsp_server::{LanguageServer, UriExt};
 use simplicityhl::{AbiMeta, UnstableFeature};
 use smplx_build::CONFIG_FILENAME;
 
-use crate::analysis::AnalysisSnapshot;
+use crate::analysis::{AnalysisSnapshot, FileKind};
 use crate::completion::imports::{self, ImportCompletionContext};
 use crate::config::Settings;
 use crate::error::LspError;
@@ -28,6 +28,7 @@ use crate::format::{self, FormatError};
 use crate::navigation::ReferenceTarget;
 use crate::project::ProjectContext;
 use crate::text::{offset_to_position, position_to_offset};
+use crate::witness::is_witness;
 use crate::workspace::{AnalysisInput, DiagnosticUpdate, WorkspaceState};
 
 use super::Backend;
@@ -113,7 +114,7 @@ impl LanguageServer for Backend {
         // cached for the open documents may no longer be correct.
         let relevant = params.changes.iter().any(|change| {
             change.uri.to_file_path().is_some_and(|path| {
-                path.extension().is_some_and(|ext| ext == "simf")
+                FileKind::try_from(&*path) == Ok(FileKind::Program)
                     || path
                         .file_name()
                         .is_some_and(|name| name.eq_ignore_ascii_case(CONFIG_FILENAME))
@@ -199,14 +200,12 @@ impl LanguageServer for Backend {
         params: SemanticTokensParams,
     ) -> Result<Option<SemanticTokensResult>> {
         let uri = &params.text_document.uri;
-        if is_witness(uri) {
-            return Ok(None);
-        }
 
-        let path = uri.to_file_path();
-        let extension = path.as_deref().and_then(std::path::Path::extension);
-        if extension.is_some_and(|ext| ext.eq_ignore_ascii_case("simpl")) {
-            // TODO: implement semantic token highlight
+        // TODO: implement semantic token highlight for `.simpl` files
+        if FileKind::try_from(uri)
+            .ok()
+            .is_none_or(|kind| is_witness(kind) || kind == FileKind::Simplicity)
+        {
             return Ok(None);
         }
 
@@ -230,7 +229,8 @@ impl LanguageServer for Backend {
         params: DocumentSymbolParams,
     ) -> Result<Option<DocumentSymbolResponse>> {
         let uri = &params.text_document.uri;
-        if is_witness(uri) {
+
+        if FileKind::try_from(uri).ok().is_none_or(is_witness) {
             return Ok(None);
         }
 
@@ -250,7 +250,7 @@ impl LanguageServer for Backend {
             return Ok(None);
         };
 
-        if path.extension().is_none_or(|ext| ext != "simf") {
+        if FileKind::try_from(&*path) != Ok(FileKind::Program) {
             return Ok(None);
         }
 
@@ -361,7 +361,8 @@ impl LanguageServer for Backend {
 
     async fn hover(&self, params: HoverParams) -> Result<Option<Hover>> {
         let uri = &params.text_document_position_params.text_document.uri;
-        if is_witness(uri) {
+
+        if FileKind::try_from(uri).ok().is_none_or(is_witness) {
             return Ok(None);
         }
 
@@ -409,11 +410,6 @@ impl LanguageServer for Backend {
             }
         }
     }
-}
-
-fn is_witness(uri: &Uri) -> bool {
-    uri.to_file_path()
-        .is_some_and(|path| crate::witness::is_witness_file(path.as_ref()))
 }
 
 impl Backend {
@@ -482,23 +478,17 @@ impl Backend {
             return;
         };
         let path = path_buf.as_ref();
-        let extension = path.extension();
 
-        if extension.is_some_and(|ext| ext.eq_ignore_ascii_case("simpl")) {
-            // Raw Simplicity highlighting reads the current buffer directly; diagnostics
-            // are not implemented yet, so do not send it through SimplicityHL analysis.
+        match FileKind::try_from(path).ok() {
+            // Not analyzed as a program, which would report its syntax as errors.
             // TODO: implement validation of Simplicity
-            return;
+            Some(FileKind::Simplicity) => {}
+            Some(FileKind::Witness | FileKind::Arguments) => self.on_change_witness(params).await,
+            Some(FileKind::Program) | None => {
+                self.on_change_program(&params, path).await;
+                self.revalidate_witnesses_of(&params.uri).await;
+            }
         }
-
-        if crate::witness::is_witness_file(path) {
-            self.on_change_witness(params).await;
-            return;
-        }
-
-        self.on_change_program(&params, path).await;
-
-        self.revalidate_witnesses_of(&params.uri).await;
     }
 
     /// Analyze a `.simf` program and store the result unless a newer event arrived.

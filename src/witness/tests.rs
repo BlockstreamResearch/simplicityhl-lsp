@@ -123,7 +123,6 @@ fn file_kind_comes_from_the_extension_case_insensitively() {
     ] {
         let path = Path::new(path);
         assert_eq!(WitnessFileKind::from_path(path), kind, "{path:?}");
-        assert_eq!(is_witness_file(path), kind.is_some(), "{path:?}");
     }
 }
 
