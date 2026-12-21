@@ -4,6 +4,7 @@
 
 - Stabilized checks of `.wit` and added validation of `.args` files against their program
 - Fixed completion and signature help losing functions while a file doesn't parse or type check
+- Fixed signature help not finding calls split across lines
 
 ## 0.11.0 - 2026-12-16
 
