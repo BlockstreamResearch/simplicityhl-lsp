@@ -290,13 +290,15 @@ impl LanguageServer for Backend {
         let documents = self.workspace.read().await;
         let uri = &params.text_document_position_params.text_document.uri;
 
-        // Return None if document not found (e.g., file has parse errors)
-        let Some(doc) = documents.get(uri) else {
+        let (Some(doc), Some(functions)) =
+            (documents.get(uri), documents.functions_for_typing(uri))
+        else {
             return Ok(None);
         };
 
         Ok(crate::signature_help::at(
             doc,
+            functions,
             params.text_document_position_params.position,
         )?)
     }
@@ -308,7 +310,9 @@ impl LanguageServer for Backend {
         let (source_prefix, functions, target) = {
             let documents = self.workspace.read().await;
 
-            let Some(doc) = documents.get(uri) else {
+            let (Some(doc), Some(functions)) =
+                (documents.get(uri), documents.functions_for_typing(uri))
+            else {
                 return Ok(None);
             };
 
@@ -320,7 +324,7 @@ impl LanguageServer for Backend {
                 return Ok(None);
             };
 
-            (prefix.to_string(), doc.functions.clone(), doc.target)
+            (prefix.to_string(), functions.clone(), doc.target)
         };
 
         if let Some(context) = ImportCompletionContext::at(&source_prefix, source_prefix.len()) {

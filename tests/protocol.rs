@@ -216,6 +216,113 @@ fn incomplete_import_completion_survives_parse_failure_and_respects_the_feature_
     assert!(enabled["error"].is_null(), "{enabled}");
 }
 
+fn text_document_position(uri: &str, line: u32, character: u32) -> Value {
+    json!({
+        "textDocument": { "uri": uri },
+        "position": { "line": line, "character": character }
+    })
+}
+
+/// Labels offered by completion at a position.
+fn completion_labels(server: &mut LspProcess, uri: &str, line: u32, character: u32) -> Vec<String> {
+    let position = text_document_position(uri, line, character);
+    let completion = server.request(2, "textDocument/completion", &position);
+    completion["result"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|item| item["label"].as_str().map(str::to_string))
+        .collect()
+}
+
+/// The label of the signature that signature help shows at a position.
+fn signature_label(
+    server: &mut LspProcess,
+    uri: &str,
+    line: u32,
+    character: u32,
+) -> Option<String> {
+    let position = text_document_position(uri, line, character);
+    let signature = server.request(3, "textDocument/signatureHelp", &position);
+    signature["result"]["signatures"][0]["label"]
+        .as_str()
+        .map(str::to_string)
+}
+
+#[test]
+fn completion_and_signature_help_keep_functions_while_the_file_does_not_parse() {
+    let root = TempDir::new().expect("workspace");
+    let source_dir = root.path().join("simf");
+    fs::create_dir(&source_dir).expect("source directory");
+    fs::write(
+        root.path().join("Simplex.toml"),
+        "[build]\nunstable_features = ['imports']\n",
+    )
+    .expect("manifest");
+    fs::write(
+        source_dir.join("math.simf"),
+        "pub fn double(a: u32) -> u32 { a }\n",
+    )
+    .expect("library source");
+
+    let source = |line: &str| {
+        format!(
+            "use crate::math::double;\nfn add(a: u32, b: u32) -> u32 {{ a }}\nfn main() {{\n{line}\n    let x: u32 = 1;\n}}\n"
+        )
+    };
+    let path = source_dir.join("main.simf");
+    fs::write(&path, source("")).expect("source");
+
+    let mut server = LspProcess::spawn();
+    server.initialize(&file_uri(root.path()), &json!({}));
+    let uri = file_uri(&path);
+    server.notify(
+        "textDocument/didOpen",
+        &json!({
+            "textDocument": {
+                "uri": uri,
+                "languageId": "simplicityhl",
+                "version": 1,
+                "text": source("")
+            }
+        }),
+    );
+    let opened = server.diagnostics(&uri, 1);
+    assert_eq!(opened["params"]["diagnostics"], json!([]));
+
+    let add = "fn add(a: u32, b: u32) -> u32";
+    let double = "fn double(a: u32) -> u32";
+    let cases = [
+        ("    ad", 6, None),
+        ("    add(1, ", 11, Some(add)),
+        ("    double(", 11, Some(double)),
+    ];
+    for (version, (line, character, signature)) in (2..).zip(cases) {
+        server.notify(
+            "textDocument/didChange",
+            &json!({
+                "textDocument": { "uri": uri, "version": version },
+                "contentChanges": [{ "text": source(line) }]
+            }),
+        );
+        let broken = server.diagnostics(&uri, version);
+        assert_ne!(broken["params"]["diagnostics"], json!([]), "{line}");
+
+        let label = signature_label(&mut server, &uri, 3, character);
+        assert_eq!(label.as_deref(), signature, "{line}");
+
+        // The start of the next line, where an identifier may be typed.
+        let labels = completion_labels(&mut server, &uri, 4, 4);
+        for name in ["add", "double"] {
+            assert!(
+                labels.iter().any(|label| label == name),
+                "{name} after {line}: {labels:?}"
+            );
+        }
+    }
+    server.shutdown();
+}
+
 #[cfg(unix)]
 #[test]
 fn formatting_replaces_the_unsaved_buffer_with_simfmt_output() {

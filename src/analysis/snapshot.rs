@@ -26,6 +26,8 @@ use super::sources::{Functions, SourceSet};
 pub struct AnalysisSnapshot {
     /// Names visible at the root's top level.
     pub functions: Functions,
+    /// Whether the root parsed. If not, [`Self::functions`] is empty.
+    parsed: bool,
     pub use_declarations: Vec<parse::UseDecl>,
     /// Maps a span's `file_id` to the URI and text of the file it belongs to.
     pub sources: SourceSet,
@@ -46,6 +48,7 @@ impl AnalysisSnapshot {
     pub fn new(uri: Uri, text: Rope) -> Self {
         Self {
             functions: Functions::default(),
+            parsed: false,
             use_declarations: Vec::new(),
             sources: SourceSet::root(uri, text.clone()),
             text,
@@ -60,6 +63,7 @@ impl AnalysisSnapshot {
         let text = Rope::from_str(text);
         let uri = Uri::from_file_path(path).expect("source path produces a valid file URI");
         let mut analysis = Self::new(uri, text);
+        analysis.parsed = true;
 
         collect_use_declarations(program.items(), &mut analysis.use_declarations);
         for function in program.items().iter().filter_map(|item| match item {
@@ -154,6 +158,16 @@ impl AnalysisSnapshot {
         };
 
         snapshot
+    }
+
+    /// The functions to offer while typing: [`Self::functions`], or, if the root didn't parse,
+    /// the `previous` result of this method, whose spans may not match the current text.
+    // TODO: Remove once SimplicityHL returns the parse tree of a file with syntax errors (#6).
+    pub(crate) fn functions_for_typing(&self, previous: Option<Functions>) -> Functions {
+        match previous {
+            Some(previous) if !self.parsed => previous,
+            _ => self.functions.clone(),
+        }
     }
 
     /// End an analysis that stopped before type checking, with `message` at the top of the file.
