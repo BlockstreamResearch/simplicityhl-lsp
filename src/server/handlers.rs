@@ -487,7 +487,7 @@ impl Backend {
         let path = path_buf.as_ref();
 
         match FileKind::try_from(path).ok() {
-            Some(FileKind::Simplicity) => self.on_change_simplicity(&params).await,
+            Some(FileKind::Simplicity) => self.on_change_simplicity(&params, path).await,
             Some(FileKind::Witness | FileKind::Arguments) => self.on_change_witness(params).await,
             Some(FileKind::Program) | None => {
                 self.on_change_program(&params, path).await;
@@ -521,8 +521,16 @@ impl Backend {
 
     /// Validate a `.simpl` program, in Simplicity's human-readable encoding. It must not go
     /// through `.simf` analysis, which would report its syntax as errors.
-    async fn on_change_simplicity(&self, params: &AnalysisInput) {
-        let diagnostics = crate::simplicity::validate(&params.text);
+    async fn on_change_simplicity(&self, params: &AnalysisInput, path: &Path) {
+        let target = {
+            let config = self.config.read().await;
+            let settings = &config.settings;
+
+            ProjectContext::target(path, &settings.project, &config.workspace_roots)
+                .unwrap_or(settings.target)
+        };
+
+        let diagnostics = crate::simplicity::validate(&params.text, target);
 
         self.run_diagnostic_transaction(|workspace| {
             workspace.diagnostics_if_current(
