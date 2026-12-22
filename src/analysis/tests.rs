@@ -1,7 +1,6 @@
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::str::FromStr;
 use std::sync::Arc;
 
 use tempfile::TempDir;
@@ -611,7 +610,7 @@ fn file_kind_comes_from_the_extension_case_insensitively() {
 
 #[test]
 fn file_kind_parses_from_an_extension_and_a_uri() {
-    let uri = Uri::from_str("file:///dir/P2PK.WIT").unwrap();
+    let uri = "file:///dir/P2PK.WIT".parse::<Uri>().expect("URI");
     let untitled = "untitled:Untitled-1".parse::<Uri>().expect("URI");
 
     assert_eq!("args".parse(), Ok(FileKind::Arguments));
