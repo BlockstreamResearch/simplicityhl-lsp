@@ -1132,9 +1132,9 @@ checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
 
 [[package]]
 name = "smplx-build"
-version = "0.4.0"
+version = "0.4.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "828d6e477e568c64029d582ed894596b6e2d3d6eb29f633f18a4d2a295b8ba8c"
+checksum = "8ba7e16a8e0911e70add6bc32e4ae84671b7d65d20b9de93754d0807b88e4c45"
 dependencies = [
  "serde",
  "simplicityhl",
@@ -1145,9 +1145,9 @@ dependencies = [
 
 [[package]]
 name = "smplx-sdk"
-version = "0.4.0"
+version = "0.4.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "61c4b30c3f30ee2d4253c090327be6877ce6609f99d8a9507de79262999bff02"
+checksum = "d4888f0fba5ccf299260cda05928838357ab7ee296b50aa9f0f5ca2c10a0d9de"
 dependencies = [
  "bip39",
  "dyn-clone",
