@@ -1,10 +1,10 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use simplicityhl::TemplateAst;
 use simplicityhl::error::Span;
-use simplicityhl::parse;
 use simplicityhl::str::{Identifier, SymbolName};
+
+use crate::langs::simf::{TemplateAst, parse};
 
 use super::{AnalysisSnapshot, documentation};
 

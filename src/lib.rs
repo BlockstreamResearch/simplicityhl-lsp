@@ -4,6 +4,7 @@ mod config;
 mod error;
 mod format;
 mod hover;
+mod langs;
 mod navigation;
 mod project;
 mod semantic_tokens;

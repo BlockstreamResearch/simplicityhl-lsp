@@ -3,10 +3,9 @@ use std::collections::HashSet;
 use miniscript::iter::TreeLike;
 use tower_lsp_server::lsp_types;
 
-use simplicityhl::parse::{self, CallName};
-
 use crate::analysis::AnalysisSnapshot;
 use crate::error::LspError;
+use crate::langs::simf::parse::{self, CallName};
 use crate::text::{get_call_span, position_to_span, span_contains, span_to_positions};
 
 /// What a references request should search for.

@@ -7,9 +7,12 @@ use simplicityhl::error::{
     Diagnostic as CompilerDiagnostic, DiagnosticManager, Error as CompilerError,
     Severity as CompilerSeverity, Span,
 };
-use simplicityhl::parse::{self, ParseFromStrWithErrors};
 use simplicityhl::resolution::DependencyMap;
 use simplicityhl::source::CanonSourceFile;
+
+use crate::langs;
+use crate::langs::LangProcessor;
+use crate::langs::simf::parse;
 
 pub fn compiler_source(
     program: &parse::Program,
@@ -142,13 +145,8 @@ fn imports_main(
                     continue;
                 };
 
-                let mut diagnostics = DiagnosticManager::new();
-                let Some(program) = parse::Program::parse_from_str_with_errors(
-                    file_id,
-                    &source,
-                    unstable_features,
-                    &mut diagnostics,
-                ) else {
+                let Some(program) = langs::simf::Simf::parse(&source, unstable_features).program
+                else {
                     continue;
                 };
 
@@ -214,13 +212,8 @@ fn imported_main_spans(
                     continue;
                 };
 
-                let mut diagnostics = DiagnosticManager::new();
-                let Some(program) = parse::Program::parse_from_str_with_errors(
-                    file_id,
-                    &source,
-                    unstable_features,
-                    &mut diagnostics,
-                ) else {
+                let Some(program) = langs::simf::Simf::parse(&source, unstable_features).program
+                else {
                     continue;
                 };
 

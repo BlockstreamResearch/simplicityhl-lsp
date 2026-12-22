@@ -1,12 +1,11 @@
 use tower_lsp_server::lsp_types::{Position, Range};
 
 use simplicityhl::UnstableFeatures;
-use simplicityhl::error::{
-    Diagnostic as CompilerDiagnostic, DiagnosticManager, Error as CompilerError, Span,
-};
-use simplicityhl::parse::{self, ParseFromStrWithErrors};
+use simplicityhl::error::{Diagnostic as CompilerDiagnostic, Error as CompilerError, Span};
 
 use crate::analysis::AnalysisSnapshot;
+use crate::langs::LangProcessor;
+use crate::langs::simf::Simf;
 use crate::workspace::diagnostics::DiagnosticBundle;
 
 use super::Project;
@@ -98,14 +97,10 @@ fn cross_file_secondary_labels_notes_and_help_are_preserved() {
 }
 
 fn document_from_source(source: &str) -> AnalysisSnapshot {
-    let mut diagnostics = DiagnosticManager::new();
-    let program = parse::Program::parse_from_str_with_errors(
-        0,
-        source,
-        &UnstableFeatures::none(),
-        &mut diagnostics,
-    )
-    .unwrap_or_else(|| panic!("source should parse: {diagnostics:?}"));
+    let parsed = Simf::parse(source, &UnstableFeatures::none());
+    let program = parsed
+        .program
+        .unwrap_or_else(|| panic!("source should parse: {:?}", parsed.diagnostics));
 
     let path = std::env::temp_dir().join("semantic_tokens.simf");
     AnalysisSnapshot::from_program(&program, source, &path)

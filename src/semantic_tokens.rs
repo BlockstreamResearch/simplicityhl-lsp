@@ -3,11 +3,11 @@ use tower_lsp_server::lsp_types::{
     Range, SemanticToken, SemanticTokenModifier, SemanticTokenType, SemanticTokensLegend,
 };
 
-use simplicityhl::error::Span;
-use simplicityhl::parse;
-
 use crate::analysis::AnalysisSnapshot;
-use crate::text::span_to_positions;
+use crate::langs;
+use crate::langs::simf::parse;
+use crate::langs::{LangProcessor, LexedToken};
+use crate::text::offset_to_position;
 
 /// The legend's token types; a token's type is its index here.
 const TOKEN_TYPES: [SemanticTokenType; 6] = [
@@ -51,9 +51,7 @@ fn type_index(kind: &SemanticTokenType) -> u32 {
 
 pub fn tokens(snapshot: &AnalysisSnapshot) -> Vec<SemanticToken> {
     let source = snapshot.text.to_string();
-    let lexer_tokens = simplicityhl::lexer::lex(0, &source, 0)
-        .0
-        .unwrap_or_default();
+    let lexer_tokens = langs::simf::Simf::lex(&source).unwrap_or_default();
     let mut raw_tokens = Vec::new();
 
     for function in snapshot
@@ -79,8 +77,8 @@ pub fn tokens(snapshot: &AnalysisSnapshot) -> Vec<SemanticToken> {
             raw_tokens.extend(
                 call_spans(call, &lexer_tokens)
                     .into_iter()
-                    .filter_map(|(span, token_type)| {
-                        raw_token(&span, &snapshot.text, token_type, 0)
+                    .filter_map(|(range, token_type)| {
+                        raw_token(range, &snapshot.text, token_type, 0)
                     }),
             );
         }
@@ -89,8 +87,15 @@ pub fn tokens(snapshot: &AnalysisSnapshot) -> Vec<SemanticToken> {
     encode(raw_tokens)
 }
 
-fn raw_token(span: &Span, text: &ropey::Rope, token_type: u32, modifiers: u32) -> Option<RawToken> {
-    let (start, end) = span_to_positions(span, text).ok()?;
+fn raw_token(
+    range: std::ops::Range<usize>,
+    text: &ropey::Rope,
+    token_type: u32,
+    modifiers: u32,
+) -> Option<RawToken> {
+    let start = offset_to_position(range.start, text).ok()?;
+    let end = offset_to_position(range.end, text).ok()?;
+
     range_token(Range::new(start, end), token_type, modifiers)
 }
 
@@ -107,43 +112,46 @@ fn range_token(range: Range, token_type: u32, modifiers: u32) -> Option<RawToken
     })
 }
 
-fn call_spans(call: &parse::Call, tokens: &simplicityhl::lexer::Tokens<'_>) -> Vec<(Span, u32)> {
-    use simplicityhl::lexer::Token;
+fn call_spans(
+    call: &parse::Call,
+    tokens: &[LexedToken<langs::simf::Token<'_>>],
+) -> Vec<(std::ops::Range<usize>, u32)> {
+    use langs::simf::Token;
 
     let call_start = call.span().start;
-    let token_at_start = tokens.iter().find(|(_, span)| span.start == call_start);
+    let token_at_start = tokens.iter().find(|lexed| lexed.range.start == call_start);
     let find_ident = |name: &str, must_start_call: bool| {
         tokens
             .iter()
-            .find(|(token, span)| {
-                (!must_start_call || span.start == call_start)
-                    && span.start >= call_start
-                    && span.end <= call.span().end
+            .find(|LexedToken { token, range }| {
+                (!must_start_call || range.start == call_start)
+                    && range.start >= call_start
+                    && range.end <= call.span().end
                     && matches!(token, Token::Ident(value) if *value == name)
             })
-            .map(|(_, span)| *span)
+            .map(|lexed| lexed.range.clone())
     };
 
     let function = type_index(&SemanticTokenType::FUNCTION);
     let (callable, callable_starts_call, callback) = match call.name() {
         parse::CallName::Jet(_) => {
             return token_at_start
-                .filter(|(token, _)| matches!(token, Token::Jet(_)))
-                .map(|(_, span)| {
+                .filter(|lexed| matches!(lexed.token, Token::Jet(_)))
+                .map(|LexedToken { range, .. }| {
                     vec![
                         (
-                            Span::new(span.file_id, span.start..span.start + 3),
+                            range.start..range.start + 3,
                             type_index(&SemanticTokenType::NAMESPACE),
                         ),
-                        (Span::new(span.file_id, span.start + 5..span.end), function),
+                        (range.start + 5..range.end, function),
                     ]
                 })
                 .unwrap_or_default();
         }
         parse::CallName::Assert | parse::CallName::Panic | parse::CallName::Debug => {
             return token_at_start
-                .filter(|(token, _)| matches!(token, Token::Macro(_)))
-                .map(|(_, span)| vec![(*span, function)])
+                .filter(|lexed| matches!(lexed.token, Token::Macro(_)))
+                .map(|lexed| vec![(lexed.range.clone(), function)])
                 .unwrap_or_default();
         }
         parse::CallName::Custom(name) => (name.as_str(), true, None),
@@ -163,7 +171,7 @@ fn call_spans(call: &parse::Call, tokens: &simplicityhl::lexer::Tokens<'_>) -> V
     ]
     .into_iter()
     .flatten()
-    .map(|span| (span, function))
+    .map(|range| (range, function))
     .collect()
 }
 
@@ -203,21 +211,15 @@ fn encode(mut tokens: Vec<RawToken>) -> Vec<SemanticToken> {
 mod tests {
     use ropey::Rope;
     use simplicityhl::UnstableFeatures;
-    use simplicityhl::error::DiagnosticManager;
-    use simplicityhl::parse::ParseFromStrWithErrors;
 
     use super::*;
     use crate::text::offset_to_position;
 
     fn snapshot(source: &str) -> AnalysisSnapshot {
-        let mut diagnostics = DiagnosticManager::new();
-        let program = parse::Program::parse_from_str_with_errors(
-            0,
-            source,
-            &UnstableFeatures::none(),
-            &mut diagnostics,
-        )
-        .unwrap_or_else(|| panic!("source should parse: {diagnostics:?}"));
+        let parsed = langs::simf::Simf::parse(source, &UnstableFeatures::none());
+        let program = parsed
+            .program
+            .unwrap_or_else(|| panic!("source should parse: {:?}", parsed.diagnostics));
 
         AnalysisSnapshot::from_program(
             &program,

@@ -6,7 +6,8 @@ use tower_lsp_server::UriExt;
 use tower_lsp_server::lsp_types::Uri;
 
 use simplicityhl::driver::SourceMap;
-use simplicityhl::parse;
+
+use crate::langs::simf::parse;
 
 use super::AnalysisSnapshot;
 
