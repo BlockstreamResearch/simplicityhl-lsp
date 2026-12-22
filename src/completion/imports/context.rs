@@ -1,5 +1,8 @@
 use std::collections::BTreeSet;
 
+use crate::langs;
+use crate::langs::LangProcessor;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Query {
     Roots,
@@ -124,7 +127,7 @@ impl ImportCompletionContext {
 }
 
 pub fn is_identifier(value: &str) -> bool {
-    is_identifier_prefix(value) && !value.is_empty() && !simplicityhl::lexer::is_keyword(value)
+    is_identifier_prefix(value) && !value.is_empty() && !langs::simf::is_keyword(value)
 }
 
 fn imported_name(item: &str) -> Option<String> {
@@ -145,14 +148,15 @@ fn is_identifier_prefix(value: &str) -> bool {
 }
 
 fn last_use_keyword(source: &str) -> Option<std::ops::Range<usize>> {
-    let (tokens, _) = simplicityhl::lexer::lex(0, source, 0);
-    let tokens = tokens?;
-    let last_token_end = tokens.last().map_or(0, |(_, span)| span.end);
+    let tokens = langs::simf::Simf::lex(source)?;
+    let last_token_end = tokens.last().map_or(0, |lexed| lexed.range.end);
+
     if !source.get(last_token_end..)?.trim().is_empty() {
         return None;
     }
 
-    tokens.into_iter().rev().find_map(|(token, span)| {
-        matches!(token, simplicityhl::lexer::Token::Use).then_some(span.start..span.end)
-    })
+    tokens
+        .into_iter()
+        .rfind(|lexed| matches!(lexed.token, langs::simf::Token::Use))
+        .map(|lexed| lexed.range)
 }

@@ -3,12 +3,13 @@ use tower_lsp_server::lsp_types::{
     SignatureInformation,
 };
 
-use simplicityhl::lexer::{self, Token};
 use simplicityhl::parse::CallName;
 
 use crate::analysis::{AnalysisSnapshot, Functions};
 use crate::completion;
 use crate::error::LspError;
+use crate::langs::LangProcessor;
+use crate::langs::simf::{Simf, Token};
 use crate::text::position_to_offset;
 
 pub fn at(
@@ -63,10 +64,9 @@ pub fn at(
 fn call_context(text: &str) -> Option<(String, u32)> {
     // The lexer gives up on an unknown character at the very end of its input.
     let text = format!("{text}\n");
-    let tokens: Vec<Token> = lexer::lex(0, &text, 0)
-        .0?
+    let tokens: Vec<Token> = Simf::lex(&text)?
         .into_iter()
-        .map(|(token, _)| token)
+        .map(|lexed| lexed.token)
         .collect();
 
     let mut parenthesis_depth = 0;
