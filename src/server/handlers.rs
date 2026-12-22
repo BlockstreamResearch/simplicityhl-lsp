@@ -195,32 +195,41 @@ impl LanguageServer for Backend {
     }
 
     /// Semantic highlighting: marks function names and the `jet::` namespace on top of the
-    /// editor's grammar-based colours. Answers from the stored snapshot.
+    /// editor's grammar-based colours.
     async fn semantic_tokens_full(
         &self,
         params: SemanticTokensParams,
     ) -> Result<Option<SemanticTokensResult>> {
         let uri = &params.text_document.uri;
+        let kind = FileKind::try_from(uri).ok();
 
-        // TODO: implement semantic token highlight for `.simpl` files
-        if FileKind::try_from(uri)
-            .ok()
-            .is_none_or(|kind| is_witness(kind) || is_simplicity(kind))
-        {
-            return Ok(None);
+        match kind {
+            None => Ok(None),
+            Some(kind) if is_witness(kind) => Ok(None),
+            Some(kind) if is_simplicity(kind) => {
+                let Some(text) = self.workspace.read().await.text(uri) else {
+                    return Ok(None);
+                };
+
+                Ok(Some(SemanticTokensResult::Tokens(SemanticTokens {
+                    result_id: None,
+                    data: crate::simplicity::tokens(&text),
+                })))
+            }
+            Some(_) => {
+                let documents = self.workspace.read().await;
+
+                // Return None if document not found (e.g., file has parse errors)
+                let Some(doc) = documents.get(uri) else {
+                    return Ok(None);
+                };
+
+                Ok(Some(SemanticTokensResult::Tokens(SemanticTokens {
+                    result_id: None,
+                    data: crate::semantic_tokens::tokens(doc),
+                })))
+            }
         }
-
-        let documents = self.workspace.read().await;
-
-        // Return None if document not found (e.g., file has parse errors)
-        let Some(doc) = documents.get(uri) else {
-            return Ok(None);
-        };
-
-        Ok(Some(SemanticTokensResult::Tokens(SemanticTokens {
-            result_id: None,
-            data: crate::semantic_tokens::tokens(doc),
-        })))
     }
 
     /// Structure of file, used by the editor's Outline panel, breadcrumbs and

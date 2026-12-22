@@ -1,8 +1,9 @@
 use std::path::Path;
 
-use tower_lsp_server::lsp_types::{Diagnostic, Position, Range};
+use tower_lsp_server::lsp_types::{Diagnostic, Position, Range, SemanticTokenType};
 
 use crate::config::Target;
+use crate::semantic_tokens::type_index;
 
 use super::*;
 
@@ -85,4 +86,45 @@ fn reports_errors_without_position_at_document_start() {
         ranges_and_messages(&diagnostics),
         [(Range::default(), "could not parse")]
     );
+}
+
+#[test]
+fn highlights_combinators_jets_types_and_names() {
+    let keyword = type_index(&SemanticTokenType::KEYWORD);
+    let function = type_index(&SemanticTokenType::FUNCTION);
+    let variable = type_index(&SemanticTokenType::VARIABLE);
+    let ty = type_index(&SemanticTokenType::TYPE);
+
+    let tokens = tokens("-- comment\nmain := comp jet_verify iden : 1 -> 1");
+
+    let decoded: Vec<_> = tokens
+        .iter()
+        .map(|token| {
+            (
+                token.delta_line,
+                token.delta_start,
+                token.length,
+                token.token_type,
+            )
+        })
+        .collect();
+
+    assert_eq!(
+        decoded,
+        [
+            (1, 0, 4, variable),
+            (0, 8, 4, keyword),
+            (0, 5, 10, function),
+            (0, 11, 4, keyword),
+            (0, 7, 1, ty),
+            (0, 5, 1, ty),
+        ]
+    );
+}
+
+#[test]
+fn highlights_nothing_when_lexing_fails() {
+    let tokens = tokens("main := comp @ unit\nnext := iden");
+
+    assert_eq!(tokens, Vec::new());
 }
