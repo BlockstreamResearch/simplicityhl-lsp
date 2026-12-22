@@ -1,3 +1,6 @@
+use tower_lsp_server::lsp_types::Position;
+
+use crate::navigation::ReferenceTarget;
 use crate::workspace::WorkspaceState;
 
 use super::{Project, identity, store};
@@ -94,4 +97,58 @@ fn dependency_references_use_the_owning_module_scope() {
             .iter()
             .any(|location| location.uri == second_dependency.uri)
     );
+}
+
+#[test]
+fn built_in_references_list_each_call_once_from_every_open_file() {
+    const MATH: &str = "\
+pub fn add() {
+    let a: u32 = 1;
+    let b: u32 = <u32>::into(a);
+}
+";
+    // Imports `add` twice, so its analysis holds the `into` call in `add` twice.
+    const MAIN: &str = "\
+use crate::math::{add as plus, add as plus2};
+
+fn main() {
+    plus();
+    plus2();
+
+    let c: u32 = 2;
+    let d: u32 = <u32>::into(c);
+}
+";
+    const OTHER: &str = "\
+fn other() {
+    let e: u32 = 3;
+    let f: u32 = <u32>::into(e);
+}
+";
+
+    let project = Project::new();
+    let math = project.file("math.simf", MATH);
+    let main = project.file("main.simf", MAIN);
+    let other = project.file("other.simf", OTHER);
+
+    let mut state = WorkspaceState::default();
+    store(&mut state, &project, &main, MAIN, Some(1));
+    store(&mut state, &project, &other, OTHER, Some(1));
+
+    let snapshot = state.get(&main.uri).expect("root analysis");
+    let Some(ReferenceTarget::Name(into)) = snapshot
+        .reference_target(Position::new(7, 25))
+        .expect("valid position")
+    else {
+        panic!("`into` is a built-in call");
+    };
+    let references = state.find_calls_named(into);
+
+    let files = references
+        .iter()
+        .map(|location| &location.uri)
+        .collect::<Vec<_>>();
+    let mut expected = vec![&math.uri, &main.uri, &other.uri];
+    expected.sort_unstable_by_key(|uri| uri.as_str());
+    assert_eq!(files, expected);
 }

@@ -3,7 +3,10 @@ use std::sync::Arc;
 
 use tower_lsp_server::lsp_types::{Diagnostic, Location, Uri};
 
+use simplicityhl::parse::CallName;
+
 use crate::analysis::{AnalysisSnapshot, Functions};
+use crate::error::LspError;
 use crate::navigation::FunctionIdentity;
 
 use super::diagnostics::DiagnosticBundle;
@@ -85,9 +88,22 @@ impl WorkspaceState {
     }
 
     pub(crate) fn find_references_to(&self, target: &FunctionIdentity) -> Vec<Location> {
+        self.locations_in_open_documents(|snapshot| snapshot.find_references_to(target))
+    }
+
+    /// Every call of the jet or built-in function `name` in the open documents.
+    pub(crate) fn find_calls_named(&self, name: &CallName) -> Vec<Location> {
+        self.locations_in_open_documents(|snapshot| snapshot.find_all_references(name))
+    }
+
+    /// What `find` returns for the analysis of each open document, once per location.
+    fn locations_in_open_documents(
+        &self,
+        find: impl Fn(&AnalysisSnapshot) -> Result<Vec<Location>, LspError>,
+    ) -> Vec<Location> {
         let mut locations = self
             .values()
-            .filter_map(|snapshot| snapshot.find_references_to(target).ok())
+            .filter_map(|snapshot| find(snapshot).ok())
             .flatten()
             .collect::<Vec<_>>();
 

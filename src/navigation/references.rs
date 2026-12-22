@@ -11,7 +11,7 @@ use crate::text::{get_call_span, position_to_span, span_contains, span_to_positi
 
 /// What a references request should search for.
 pub(crate) enum ReferenceTarget<'a> {
-    /// A jet or built-in call: every call with this name in the same document.
+    /// A jet or built-in call: every call with this name, in every open document.
     Name(&'a CallName),
     /// A function defined in code: calls that resolve to it, in every open document.
     Function(FunctionIdentity),
@@ -70,7 +70,8 @@ impl AnalysisSnapshot {
         })
     }
 
-    pub fn find_all_references(
+    /// Calls named `call_name` in this analysis, including the files its root imports.
+    pub(crate) fn find_all_references(
         &self,
         call_name: &CallName,
     ) -> Result<Vec<lsp_types::Location>, LspError> {

@@ -6,6 +6,7 @@
 - Fixed completion and signature help losing functions while a file doesn't parse or type check
 - Fixed signature help not finding calls split across lines
 - Fixed saving a file not re-analyzing the open files that import it
+- Fixed find references on jets and built-ins listing calls twice and missing other open files
 
 ## 0.11.0 - 2026-12-16
 
