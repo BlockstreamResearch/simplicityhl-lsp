@@ -11,6 +11,7 @@ use simplicityhl::UnstableFeatures;
 use simplicityhl::error::DiagnosticManager;
 use simplicityhl::parse::{self, ParseFromStrWithErrors, Visibility};
 
+use crate::analysis::FileKind;
 use crate::completion;
 use crate::project::ProjectContext;
 use crate::text::{get_comments_from_lines, offset_to_position};
@@ -139,7 +140,7 @@ fn candidates_at(
             continue;
         }
 
-        let file = cursor.join(format!("{segment}.simf"));
+        let file = cursor.join(format!("{segment}.{}", FileKind::Program.extension()));
         if file.is_file() {
             return parse_file_candidates(&file, &segments[index + 1..], features);
         }
@@ -175,7 +176,7 @@ fn module_candidate(path: &Path) -> Option<Candidate> {
         (path.file_name()?, "directory")
     } else if path
         .extension()
-        .is_some_and(|extension| extension == "simf")
+        .is_some_and(|extension| extension == FileKind::Program.extension())
     {
         (path.file_stem()?, "file")
     } else {

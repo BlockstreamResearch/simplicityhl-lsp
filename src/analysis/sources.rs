@@ -1,7 +1,11 @@
 use std::collections::HashMap;
+use std::ffi::OsStr;
 use std::ops::Index;
+use std::path::Path;
+use std::str::FromStr;
 
 use ropey::Rope;
+use thiserror::Error;
 use tower_lsp_server::UriExt;
 use tower_lsp_server::lsp_types::Uri;
 
@@ -123,5 +127,73 @@ impl AnalysisSnapshot {
     pub fn populate_sources(&mut self, source_map: &SourceMap) {
         let root_uri = self.sources.root_source().uri.clone();
         self.sources = SourceSet::from_compiler(source_map, &root_uri, &self.text);
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FileKind {
+    /// `.simf`: a program, analyzed by the compiler.
+    Program,
+    /// `.wit`: values for the program's `witness::` names.
+    Witness,
+    /// `.args`: values for the program's `param::` names.
+    Arguments,
+    /// `.simpl`: a Simplicity program in its human-readable encoding.
+    Simplicity,
+}
+
+/// The file has no extension, or one that is not a [`FileKind`].
+#[derive(Debug, Error, PartialEq, Eq)]
+#[error("not a `.simf`, `.wit`, `.args` or `.simpl` file")]
+pub struct UnknownFileKind;
+
+impl FileKind {
+    const ALL: [Self; 4] = [
+        Self::Program,
+        Self::Witness,
+        Self::Arguments,
+        Self::Simplicity,
+    ];
+
+    /// The extension of this kind of file, without the dot.
+    pub fn extension(self) -> &'static str {
+        match self {
+            Self::Program => "simf",
+            Self::Witness => "wit",
+            Self::Arguments => "args",
+            Self::Simplicity => "simpl",
+        }
+    }
+}
+
+/// Parses an extension without the dot, ignoring case: `"wit"` or `"WIT"`.
+impl FromStr for FileKind {
+    type Err = UnknownFileKind;
+
+    fn from_str(extension: &str) -> Result<Self, Self::Err> {
+        Self::ALL
+            .into_iter()
+            .find(|kind| extension.eq_ignore_ascii_case(kind.extension()))
+            .ok_or(UnknownFileKind)
+    }
+}
+
+impl TryFrom<&Path> for FileKind {
+    type Error = UnknownFileKind;
+
+    fn try_from(path: &Path) -> Result<Self, Self::Error> {
+        let extension = path.extension().and_then(OsStr::to_str);
+
+        extension.ok_or(UnknownFileKind)?.parse()
+    }
+}
+
+impl TryFrom<&Uri> for FileKind {
+    type Error = UnknownFileKind;
+
+    fn try_from(uri: &Uri) -> Result<Self, Self::Error> {
+        let path = uri.to_file_path().ok_or(UnknownFileKind)?;
+
+        Self::try_from(&*path)
     }
 }
