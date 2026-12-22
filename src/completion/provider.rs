@@ -4,9 +4,8 @@ use tower_lsp_server::lsp_types::{
     CompletionItem, CompletionItemKind, Documentation, InsertTextFormat, MarkupContent, MarkupKind,
 };
 
-use simplicityhl::parse::Function;
-
 use crate::config::Target;
+use crate::langs::simf::parse::{Function, FunctionParam};
 
 use super::tokens::CompletionType;
 use super::tokens::parse;
@@ -74,10 +73,7 @@ impl CompletionProvider {
             .iter()
             .map(|(func, doc)| {
                 let template = function_to_template(func, doc);
-                let names = func
-                    .params()
-                    .iter()
-                    .map(simplicityhl::parse::FunctionParam::identifier);
+                let names = func.params().iter().map(FunctionParam::identifier);
                 template_to_completion(&template, template.get_insert_text(names))
             })
             .collect()
@@ -124,7 +120,7 @@ impl CompletionProvider {
     }
 }
 
-/// Convert [`simplicityhl::parse::Function`] to [`types::FunctionTemplate`].
+/// Convert [`Function`] to [`types::FunctionTemplate`].
 pub fn function_to_template(func: &Function, doc: &str) -> types::FunctionTemplate {
     types::FunctionTemplate::simple(
         func.name().to_string(),
@@ -187,12 +183,14 @@ fn type_cast_completion(to: &str, from: &str) -> CompletionItem {
 
 #[cfg(test)]
 mod tests {
-    use super::CompletionProvider;
     use simplicityhl::UnstableFeatures;
-    use simplicityhl::error::DiagnosticManager;
-    use simplicityhl::parse::{Item, ParseFromStrWithErrors, Program};
 
     use crate::config::Target;
+    use crate::langs::LangProcessor;
+    use crate::langs::simf::Simf;
+    use crate::langs::simf::parse::Item;
+
+    use super::CompletionProvider;
 
     #[test]
     fn jet_completions_follow_the_target() {
@@ -228,13 +226,9 @@ mod tests {
 
     #[test]
     fn user_function_completion_inserts_argument_names_and_displays_types() {
-        let program = Program::parse_from_str_with_errors(
-            0,
-            "fn transfer(amount: u32, fee: u32) -> u32 { amount }",
-            &UnstableFeatures::none(),
-            &mut DiagnosticManager::new(),
-        )
-        .expect("valid function");
+        let source = "fn transfer(amount: u32, fee: u32) -> u32 { amount }";
+        let parsed = Simf::parse(source, &UnstableFeatures::none());
+        let program = parsed.program.expect("valid function");
         let [Item::Function(function)] = program.items() else {
             panic!("expected a single function");
         };

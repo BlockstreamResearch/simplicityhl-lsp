@@ -1,11 +1,11 @@
 use miniscript::iter::TreeLike;
 use tower_lsp_server::lsp_types::{self, GotoDefinitionResponse, Location, Position, Range, Uri};
 
-use simplicityhl::parse::CallName;
-use simplicityhl::{error, parse};
+use simplicityhl::error;
 
 use crate::analysis::{AnalysisSnapshot, use_items};
 use crate::error::LspError;
+use crate::langs::simf::parse::{self, CallName};
 use crate::langs::simf::{Simf, Token};
 use crate::langs::{LangProcessor, LexedToken};
 use crate::text::{get_call_span, offset_to_position, span_contains, span_to_positions};

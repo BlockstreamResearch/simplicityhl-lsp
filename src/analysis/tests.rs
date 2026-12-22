@@ -7,18 +7,18 @@ use tempfile::TempDir;
 use tower_lsp_server::UriExt;
 use tower_lsp_server::lsp_types::Uri;
 
+use simplicityhl::UnstableFeatures;
 use simplicityhl::error::{
-    Diagnostic as CompilerDiagnostic, DiagnosticManager, Error as CompilerError,
-    Location as CompilerLocation, Span,
+    Diagnostic as CompilerDiagnostic, Error as CompilerError, Location as CompilerLocation, Span,
 };
-use simplicityhl::parse::ParseFromStrWithErrors;
-use simplicityhl::{UnstableFeatures, parse};
 use smplx_build::CONFIG_FILENAME;
 
-use super::*;
-
 use crate::config::{Settings, Target};
+use crate::langs::LangProcessor;
+use crate::langs::simf::Simf;
 use crate::workspace::WorkspaceState;
+
+use super::*;
 
 fn temp_project(source: &str) -> (TempDir, PathBuf) {
     let temp = TempDir::new().expect("temp dir");
@@ -180,14 +180,8 @@ fn transiently_missing_dependency_source_is_a_root_diagnostic() {
 #[test]
 fn known_scope_does_not_fall_back_to_root_visible_functions() {
     let source = "fn target() {}\nfn owner() { target(); }\n";
-    let mut diagnostics = DiagnosticManager::new();
-    let program = parse::Program::parse_from_str_with_errors(
-        0,
-        source,
-        &UnstableFeatures::none(),
-        &mut diagnostics,
-    )
-    .expect("valid program");
+    let parsed = Simf::parse(source, &UnstableFeatures::none());
+    let program = parsed.program.expect("valid program");
     let path = std::env::temp_dir().join("module-scope-test.simf");
     let mut snapshot = AnalysisSnapshot::from_program(&program, source, &path);
     let owner = snapshot
@@ -489,15 +483,8 @@ fn parse_program(
     workspace_roots: &[PathBuf],
 ) -> (Vec<CompilerDiagnostic>, Option<AnalysisSnapshot>) {
     let snapshot = AnalysisSnapshot::analyze(source, path, settings, workspace_roots);
-    let mut syntax_diagnostics = DiagnosticManager::new();
-
-    let parsed = parse::Program::parse_from_str_with_errors(
-        0,
-        source,
-        &settings.compiler_options(None).unstable_features(),
-        &mut syntax_diagnostics,
-    )
-    .is_some();
+    let unstable_features = settings.compiler_options(None).unstable_features();
+    let parsed = Simf::parse(source, &unstable_features).program.is_some();
 
     let diagnostics = snapshot.compiler_diagnostics.clone();
 

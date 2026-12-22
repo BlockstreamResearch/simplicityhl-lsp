@@ -1,3 +1,5 @@
+use simplicityhl::UnstableFeatures;
+
 use crate::langs::{LangProcessor, LexedToken};
 
 use super::*;
@@ -19,4 +21,19 @@ fn lexed_tokens_have_byte_ranges() {
             },
         ]
     );
+}
+
+#[test]
+fn parse_returns_the_program_of_valid_source() {
+    let parsed = Simf::parse("fn main() {}", &UnstableFeatures::none());
+
+    assert!(parsed.program.is_some());
+}
+
+#[test]
+fn parse_returns_only_diagnostics_for_broken_source() {
+    let parsed = Simf::parse("fn main() {", &UnstableFeatures::none());
+
+    assert!(parsed.program.is_none());
+    assert!(!parsed.diagnostics.is_empty());
 }

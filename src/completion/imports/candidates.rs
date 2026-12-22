@@ -8,10 +8,11 @@ use tower_lsp_server::lsp_types::{
 };
 
 use simplicityhl::UnstableFeatures;
-use simplicityhl::error::DiagnosticManager;
-use simplicityhl::parse::{self, ParseFromStrWithErrors, Visibility};
 
 use crate::completion;
+use crate::langs::LangProcessor;
+use crate::langs::simf::Simf;
+use crate::langs::simf::parse::{self, Visibility};
 use crate::project::ProjectContext;
 use crate::text::{get_comments_from_lines, offset_to_position};
 
@@ -206,17 +207,12 @@ fn parse_file_candidates(
     parse_source_candidates(&source, inline_segments, features)
 }
 
-fn parse_program(source: &str, features: &UnstableFeatures) -> Option<parse::Program> {
-    let mut diagnostics = DiagnosticManager::new();
-    parse::Program::parse_from_str_with_errors(0, source, features, &mut diagnostics)
-}
-
 fn parse_source_candidates(
     source: &str,
     inline_segments: &[String],
     features: &UnstableFeatures,
 ) -> Vec<Candidate> {
-    let Some(program) = parse_program(source, features) else {
+    let Some(program) = Simf::parse(source, features).program else {
         return Vec::new();
     };
 
@@ -224,7 +220,7 @@ fn parse_source_candidates(
 }
 
 fn parse_inline_module_candidates(source: &str, features: &UnstableFeatures) -> Vec<Candidate> {
-    let Some(program) = parse_program(source, features) else {
+    let Some(program) = Simf::parse(source, features).program else {
         return Vec::new();
     };
 

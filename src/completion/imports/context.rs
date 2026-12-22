@@ -13,7 +13,7 @@ pub enum Query {
 /// The unfinished `use` declaration surrounding a completion request.
 ///
 /// This is intentionally derived from source text rather than the compiler AST: while a user is
-/// typing `use crate::math::`, there is no complete [`simplicityhl::parse::UseDecl`] for the
+/// typing `use crate::math::`, there is no complete [`crate::langs::simf::parse::UseDecl`] for the
 /// compiler to expose.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ImportCompletionContext {

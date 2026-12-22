@@ -3,12 +3,11 @@ use tower_lsp_server::lsp_types::{
     SignatureInformation,
 };
 
-use simplicityhl::parse::CallName;
-
 use crate::analysis::{AnalysisSnapshot, Functions};
 use crate::completion;
 use crate::error::LspError;
 use crate::langs::LangProcessor;
+use crate::langs::simf::parse::CallName;
 use crate::langs::simf::{Simf, Token};
 use crate::text::position_to_offset;
 

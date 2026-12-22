@@ -2,6 +2,7 @@ use ropey::Rope;
 use tower_lsp_server::lsp_types::{self};
 
 use crate::error::LspError;
+use crate::langs::simf::parse;
 
 pub fn span_contains(a: &simplicityhl::error::Span, b: &simplicityhl::error::Span) -> bool {
     a.file_id == b.file_id && a.start <= b.start && a.end >= b.end
@@ -159,7 +160,7 @@ pub fn get_comments_from_lines(line: u32, rope: &Rope) -> String {
     result
 }
 
-pub fn get_call_span(call: &simplicityhl::parse::Call) -> simplicityhl::error::Span {
+pub fn get_call_span(call: &parse::Call) -> simplicityhl::error::Span {
     let length = call.name().to_string().len();
 
     simplicityhl::error::Span::new(

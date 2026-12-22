@@ -3,10 +3,9 @@ use tower_lsp_server::lsp_types::{
     Range, SemanticToken, SemanticTokenModifier, SemanticTokenType, SemanticTokensLegend,
 };
 
-use simplicityhl::parse;
-
 use crate::analysis::AnalysisSnapshot;
 use crate::langs;
+use crate::langs::simf::parse;
 use crate::langs::{LangProcessor, LexedToken};
 use crate::text::offset_to_position;
 
@@ -212,21 +211,15 @@ fn encode(mut tokens: Vec<RawToken>) -> Vec<SemanticToken> {
 mod tests {
     use ropey::Rope;
     use simplicityhl::UnstableFeatures;
-    use simplicityhl::error::DiagnosticManager;
-    use simplicityhl::parse::ParseFromStrWithErrors;
 
     use super::*;
     use crate::text::offset_to_position;
 
     fn snapshot(source: &str) -> AnalysisSnapshot {
-        let mut diagnostics = DiagnosticManager::new();
-        let program = parse::Program::parse_from_str_with_errors(
-            0,
-            source,
-            &UnstableFeatures::none(),
-            &mut diagnostics,
-        )
-        .unwrap_or_else(|| panic!("source should parse: {diagnostics:?}"));
+        let parsed = langs::simf::Simf::parse(source, &UnstableFeatures::none());
+        let program = parsed
+            .program
+            .unwrap_or_else(|| panic!("source should parse: {:?}", parsed.diagnostics));
 
         AnalysisSnapshot::from_program(
             &program,

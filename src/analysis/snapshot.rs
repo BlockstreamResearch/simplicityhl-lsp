@@ -6,14 +6,13 @@ use ropey::Rope;
 use tower_lsp_server::UriExt;
 use tower_lsp_server::lsp_types::Uri;
 
-use simplicityhl::error::{
-    Diagnostic as CompilerDiagnostic, DiagnosticManager, Error as CompilerError, Span,
-};
-use simplicityhl::parse::ParseFromStrWithErrors;
+use simplicityhl::error::{Diagnostic as CompilerDiagnostic, Error as CompilerError, Span};
 use simplicityhl::source::CanonSourceFile;
-use simplicityhl::{AbiMeta, TemplateAst, UnstableFeature, parse};
+use simplicityhl::{AbiMeta, TemplateAst, UnstableFeature};
 
 use crate::config::{CompilerOptions, Settings, Target};
+use crate::langs::LangProcessor;
+use crate::langs::simf::{Simf, parse};
 use crate::project::ProjectContext;
 use crate::text::{get_comments_from_lines, offset_to_position};
 
@@ -103,20 +102,16 @@ impl AnalysisSnapshot {
             },
         };
         let unstable_features = options.unstable_features();
-        let mut diagnostics = DiagnosticManager::new();
         let shared_text: Arc<str> = Arc::from(text);
         let source_file = simplicityhl::source::SourceFile::new(path, Arc::clone(&shared_text));
         let root_uri = Uri::from_file_path(path).expect("source path produces a valid file URI");
 
-        let Some(program) = parse::Program::parse_from_str_with_errors(
-            0,
-            shared_text.as_ref(),
-            &unstable_features,
-            &mut diagnostics,
-        ) else {
+        let parsed = Simf::parse(&shared_text, &unstable_features);
+        let Some(program) = parsed.program else {
             let mut snapshot = Self::new(root_uri, Rope::from_str(text));
             snapshot.target = options.target;
-            snapshot.compiler_diagnostics = diagnostics.diagnostics().to_vec();
+            snapshot.compiler_diagnostics = parsed.diagnostics;
+
             return snapshot;
         };
 
@@ -124,11 +119,11 @@ impl AnalysisSnapshot {
         snapshot.target = options.target;
         let dependencies = match project.and_then(|project| project.dependency_map(path)) {
             Ok(dependencies) => dependencies,
-            Err(error) => return snapshot.stopped(diagnostics, error.to_string()),
+            Err(error) => return snapshot.stopped(parsed.diagnostics, error.to_string()),
         };
         let canonical_source: CanonSourceFile = match source_file.try_into() {
             Ok(source) => source,
-            Err(error) => return snapshot.stopped(diagnostics, error),
+            Err(error) => return snapshot.stopped(parsed.diagnostics, error),
         };
 
         // The compiler requires an entry point, while editors also analyze library files.
@@ -199,13 +194,14 @@ impl AnalysisSnapshot {
     }
 
     /// End an analysis that stopped before type checking, with `message` at the top of the file.
-    fn stopped(mut self, mut diagnostics: DiagnosticManager, message: String) -> Self {
+    fn stopped(mut self, mut diagnostics: Vec<CompilerDiagnostic>, message: String) -> Self {
         diagnostics.push(CompilerDiagnostic::new(
             CompilerError::CannotParse { msg: message },
             Span::new(0, 0..0),
         ));
 
-        self.compiler_diagnostics = diagnostics.diagnostics().to_vec();
+        self.compiler_diagnostics = diagnostics;
+
         self
     }
 }
