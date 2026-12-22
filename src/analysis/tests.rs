@@ -15,11 +15,11 @@ use simplicityhl::parse::ParseFromStrWithErrors;
 use simplicityhl::{UnstableFeatures, parse};
 use smplx_build::CONFIG_FILENAME;
 
-use super::sources::UnknownFileKind;
-use super::*;
-
 use crate::config::{Settings, Target};
 use crate::workspace::WorkspaceState;
+
+use super::sources::UnknownFileKind;
+use super::*;
 
 fn temp_project(source: &str) -> (TempDir, PathBuf) {
     let temp = TempDir::new().expect("temp dir");
