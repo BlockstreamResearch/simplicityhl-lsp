@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -18,7 +18,7 @@ use crate::project::ProjectContext;
 use crate::text::{get_comments_from_lines, offset_to_position};
 
 use super::entry_point;
-use super::resolution::collect_use_declarations;
+use super::resolution::{collect_use_declarations, use_items};
 use super::sources::{Functions, SourceSet};
 
 /// Immutable result of analyzing one open root document.
@@ -26,6 +26,11 @@ use super::sources::{Functions, SourceSet};
 pub struct AnalysisSnapshot {
     /// Names visible at the root's top level.
     pub functions: Functions,
+    /// Whether the root parsed. If not, [`Self::functions`] is empty.
+    parsed: bool,
+    /// Whether the compiler returned the resolved program. If not, [`Self::functions`] has only
+    /// the root's own functions.
+    resolved: bool,
     pub use_declarations: Vec<parse::UseDecl>,
     /// Maps a span's `file_id` to the URI and text of the file it belongs to.
     pub sources: SourceSet,
@@ -46,6 +51,8 @@ impl AnalysisSnapshot {
     pub fn new(uri: Uri, text: Rope) -> Self {
         Self {
             functions: Functions::default(),
+            parsed: false,
+            resolved: false,
             use_declarations: Vec::new(),
             sources: SourceSet::root(uri, text.clone()),
             text,
@@ -60,6 +67,7 @@ impl AnalysisSnapshot {
         let text = Rope::from_str(text);
         let uri = Uri::from_file_path(path).expect("source path produces a valid file URI");
         let mut analysis = Self::new(uri, text);
+        analysis.parsed = true;
 
         collect_use_declarations(program.items(), &mut analysis.use_declarations);
         for function in program.items().iter().filter_map(|item| match item {
@@ -134,6 +142,7 @@ impl AnalysisSnapshot {
             options.target.jet_hinter(),
         ) {
             Ok(template_ast) => {
+                snapshot.resolved = true;
                 snapshot.populate_visible_functions(&template_ast);
                 snapshot.abi = template_ast.generate_abi_meta().ok();
 
@@ -154,6 +163,39 @@ impl AnalysisSnapshot {
         };
 
         snapshot
+    }
+
+    /// The functions to offer while typing: [`Self::functions`], plus what the `previous`
+    /// result of this method knew that the compiler didn't report this time:
+    /// - if the root didn't parse, all of `previous`;
+    /// - if it parsed but its imports weren't resolved, as on a type error, the imported
+    ///   functions of `previous` that a `use` declaration still names.
+    ///
+    /// The spans of functions taken from `previous` may not match the current text.
+    // TODO: Remove once SimplicityHL returns the parse tree of a file with syntax errors (#6),
+    // and the imported functions of a file that fails to type check.
+    pub(crate) fn functions_for_typing(&self, previous: Option<Functions>) -> Functions {
+        let Some(mut previous) = previous else {
+            return self.functions.clone();
+        };
+        if !self.parsed {
+            return previous;
+        }
+
+        let mut functions = self.functions.clone();
+        if !self.resolved {
+            let imported_names = self
+                .use_declarations
+                .iter()
+                .flat_map(use_items)
+                .map(|(original, alias)| alias.as_ref().unwrap_or(original).as_str())
+                .collect::<HashSet<_>>();
+            previous.retain(|name, function| {
+                function.span().file_id != 0 && imported_names.contains(name)
+            });
+            functions.extend_missing(previous);
+        }
+        functions
     }
 
     /// End an analysis that stopped before type checking, with `message` at the top of the file.
