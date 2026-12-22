@@ -13,11 +13,12 @@ use simplicityhl::{AbiMeta, UnstableFeature};
 use crate::config::{CompilerOptions, Settings, Target};
 use crate::langs;
 use crate::langs::LangProcessor;
+use crate::langs::simf::use_items;
 use crate::project::ProjectContext;
 use crate::text::{get_comments_from_lines, offset_to_position};
 
 use super::entry_point;
-use super::resolution::{collect_use_declarations, use_items};
+use super::resolution::collect_use_declarations;
 use super::sources::{Functions, SourceSet};
 
 /// Immutable result of analyzing one open root document.
@@ -25,8 +26,8 @@ use super::sources::{Functions, SourceSet};
 pub struct AnalysisSnapshot {
     /// Names visible at the root's top level.
     pub functions: Functions,
-    /// Whether the root parsed. If not, [`Self::functions`] is empty.
-    parsed: bool,
+    /// The root's parse tree, or `None` if it doesn't parse. Then [`Self::functions`] is empty.
+    pub program: Option<langs::simf::parse::Program>,
     /// Whether the compiler returned the resolved program. If not, [`Self::functions`] has only
     /// the root's own functions.
     resolved: bool,
@@ -50,7 +51,7 @@ impl AnalysisSnapshot {
     pub fn new(uri: Uri, text: Rope) -> Self {
         Self {
             functions: Functions::default(),
-            parsed: false,
+            program: None,
             resolved: false,
             use_declarations: Vec::new(),
             sources: SourceSet::root(uri, text.clone()),
@@ -66,7 +67,7 @@ impl AnalysisSnapshot {
         let text = Rope::from_str(text);
         let uri = Uri::from_file_path(path).expect("source path produces a valid file URI");
         let mut analysis = Self::new(uri, text);
-        analysis.parsed = true;
+        analysis.program = Some(program.clone());
 
         collect_use_declarations(program.items(), &mut analysis.use_declarations);
         for function in program.items().iter().filter_map(|item| match item {
@@ -169,7 +170,7 @@ impl AnalysisSnapshot {
         let Some(mut previous) = previous else {
             return self.functions.clone();
         };
-        if !self.parsed {
+        if self.program.is_none() {
             return previous;
         }
 

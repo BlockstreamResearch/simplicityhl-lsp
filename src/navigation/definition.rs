@@ -3,10 +3,10 @@ use tower_lsp_server::lsp_types::{self, GotoDefinitionResponse, Location, Positi
 
 use simplicityhl::error;
 
-use crate::analysis::{AnalysisSnapshot, use_items};
+use crate::analysis::AnalysisSnapshot;
 use crate::error::LspError;
 use crate::langs::simf::parse::{self, CallName};
-use crate::langs::simf::{Simf, Token};
+use crate::langs::simf::{Simf, Token, use_items};
 use crate::langs::{LangProcessor, LexedToken};
 use crate::text::{get_call_span, offset_to_position, span_contains, span_to_positions};
 

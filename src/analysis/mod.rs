@@ -8,6 +8,4 @@ mod tests;
 pub use self::snapshot::AnalysisSnapshot;
 pub use self::sources::Functions;
 
-pub(crate) use self::resolution::use_items;
-
 use self::snapshot::documentation;

@@ -1,14 +1,14 @@
-use std::ops;
+use std::ops::Range;
 
 use ropey::Rope;
-use tower_lsp_server::lsp_types::{Position, Range, SemanticToken};
+use tower_lsp_server::lsp_types::{Position, SemanticToken};
 
 use crate::text::offset_to_position;
 
 use super::legend::{TokenModifiers, TokenType};
 
 /// A [`SemanticToken`] at an absolute position, before [`encode`].
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Debug)]
 pub struct RawToken {
     pub start: Position,
     pub length: u32,
@@ -19,24 +19,13 @@ pub struct RawToken {
 impl RawToken {
     /// A token for `bytes` of `text` if they are non-empty and on one line.
     pub fn from_bytes(
-        bytes: ops::Range<usize>,
+        bytes: Range<usize>,
         text: &Rope,
         token_type: TokenType,
         token_modifiers_bitset: TokenModifiers,
     ) -> Option<Self> {
         let start = offset_to_position(bytes.start, text).ok()?;
         let end = offset_to_position(bytes.end, text).ok()?;
-
-        Self::from_range(Range::new(start, end), token_type, token_modifiers_bitset)
-    }
-
-    /// A token for `range` if it is non-empty and on one line.
-    pub fn from_range(
-        range: Range,
-        token_type: TokenType,
-        token_modifiers_bitset: TokenModifiers,
-    ) -> Option<Self> {
-        let Range { start, end } = range;
 
         (start.line == end.line && start.character < end.character).then(|| Self {
             start,
@@ -51,7 +40,6 @@ impl RawToken {
 /// then `delta_start` columns from its start on the same line, or from column 0 on a new line.
 pub fn encode(mut tokens: Vec<RawToken>) -> Vec<SemanticToken> {
     tokens.sort_unstable_by_key(|token| token.start);
-    tokens.dedup();
 
     let mut previous = Position::default();
     tokens

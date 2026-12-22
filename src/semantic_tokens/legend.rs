@@ -1,17 +1,20 @@
 use tower_lsp_server::lsp_types::{SemanticTokenModifier, SemanticTokenType, SemanticTokensLegend};
 
-const TOKEN_TYPES: [TokenType; 6] = [
+pub const TOKEN_TYPES: [TokenType; 8] = [
     TokenType::Function,
     TokenType::Parameter,
     TokenType::Variable,
     TokenType::Type,
     TokenType::Keyword,
     TokenType::Namespace,
+    TokenType::Enum,
+    TokenType::EnumMember,
 ];
 
-const TOKEN_MODIFIERS: [SemanticTokenModifier; 2] = [
+const TOKEN_MODIFIERS: [SemanticTokenModifier; 3] = [
     SemanticTokenModifier::DECLARATION,
     SemanticTokenModifier::DEFINITION,
+    SemanticTokenModifier::READONLY,
 ];
 
 /// The kind of name a token marks. Each value is the type's position in [`TOKEN_TYPES`].
@@ -23,6 +26,8 @@ pub enum TokenType {
     Type = 3,
     Keyword = 4,
     Namespace = 5,
+    Enum = 6,
+    EnumMember = 7,
 }
 
 impl From<TokenType> for SemanticTokenType {
@@ -34,6 +39,8 @@ impl From<TokenType> for SemanticTokenType {
             TokenType::Type => Self::TYPE,
             TokenType::Keyword => Self::KEYWORD,
             TokenType::Namespace => Self::NAMESPACE,
+            TokenType::Enum => Self::ENUM,
+            TokenType::EnumMember => Self::ENUM_MEMBER,
         }
     }
 }
@@ -42,8 +49,10 @@ impl From<TokenType> for SemanticTokenType {
 /// [`TOKEN_MODIFIERS`].
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum TokenModifiers {
-    None = 0b00,
-    DeclarationAndDefinition = 0b11,
+    None = 0b000,
+    Declaration = 0b001,
+    DeclarationAndDefinition = 0b011,
+    Readonly = 0b100,
 }
 
 pub fn legend() -> SemanticTokensLegend {

@@ -25,6 +25,7 @@ use crate::completion::imports::{self, ImportCompletionContext};
 use crate::config::Settings;
 use crate::error::LspError;
 use crate::format::{self, FormatError};
+use crate::langs::simf;
 use crate::navigation::ReferenceTarget;
 use crate::project::ProjectContext;
 use crate::text::{offset_to_position, position_to_offset};
@@ -196,8 +197,8 @@ impl LanguageServer for Backend {
         self.revalidate_witnesses_of(&uri).await;
     }
 
-    /// Semantic highlighting: marks function names and the `jet::` namespace on top of the
-    /// editor's grammar-based colours. Answers from the stored snapshot.
+    /// Semantic highlighting: marks each name by what it names, on top of the editor's
+    /// grammar-based colours. Answers from the stored snapshot.
     async fn semantic_tokens_full(
         &self,
         params: SemanticTokensParams,
@@ -214,9 +215,15 @@ impl LanguageServer for Backend {
             return Ok(None);
         };
 
+        let data = doc
+            .program
+            .as_ref()
+            .map(|program| simf::semantic_tokens::tokens(program, &doc.text))
+            .unwrap_or_default();
+
         Ok(Some(SemanticTokensResult::Tokens(SemanticTokens {
             result_id: None,
-            data: crate::semantic_tokens::tokens(doc),
+            data,
         })))
     }
 

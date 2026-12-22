@@ -4,7 +4,7 @@ use std::sync::Arc;
 use simplicityhl::error::Span;
 use simplicityhl::str::{Identifier, SymbolName};
 
-use crate::langs::simf::{TemplateAst, parse};
+use crate::langs::simf::{TemplateAst, parse, use_items};
 
 use super::{AnalysisSnapshot, documentation};
 
@@ -191,13 +191,6 @@ fn module_items<'a>(
 /// The file id of a module the compiler driver named `unit_<id>` when flattening the program.
 fn unit_id(name: &str) -> Option<usize> {
     name.strip_prefix("unit_")?.parse().ok()
-}
-
-pub(crate) fn use_items(use_decl: &parse::UseDecl) -> &[parse::AliasedSymbolName] {
-    match use_decl.items() {
-        parse::UseItems::Single(item) => std::slice::from_ref(item),
-        parse::UseItems::List(items) => items,
-    }
 }
 
 fn uses(items: &[parse::Item]) -> impl Iterator<Item = &parse::UseDecl> {

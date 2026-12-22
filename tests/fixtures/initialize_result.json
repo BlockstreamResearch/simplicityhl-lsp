@@ -45,11 +45,14 @@
           "variable",
           "type",
           "keyword",
-          "namespace"
+          "namespace",
+          "enum",
+          "enumMember"
         ],
         "tokenModifiers": [
           "declaration",
-          "definition"
+          "definition",
+          "readonly"
         ]
       },
       "range": false,
