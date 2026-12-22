@@ -8,11 +8,11 @@ use tower_lsp_server::lsp_types::Uri;
 
 use simplicityhl::error::{Diagnostic as CompilerDiagnostic, Error as CompilerError, Span};
 use simplicityhl::source::CanonSourceFile;
-use simplicityhl::{AbiMeta, TemplateAst, UnstableFeature};
+use simplicityhl::{AbiMeta, UnstableFeature};
 
 use crate::config::{CompilerOptions, Settings, Target};
+use crate::langs;
 use crate::langs::LangProcessor;
-use crate::langs::simf::{Simf, parse};
 use crate::project::ProjectContext;
 use crate::text::{get_comments_from_lines, offset_to_position};
 
@@ -30,7 +30,7 @@ pub struct AnalysisSnapshot {
     /// Whether the compiler returned the resolved program. If not, [`Self::functions`] has only
     /// the root's own functions.
     resolved: bool,
-    pub use_declarations: Vec<parse::UseDecl>,
+    pub use_declarations: Vec<langs::simf::parse::UseDecl>,
     /// Maps a span's `file_id` to the URI and text of the file it belongs to.
     pub sources: SourceSet,
     /// The root file's text this snapshot was analyzed from;
@@ -43,7 +43,7 @@ pub struct AnalysisSnapshot {
     /// Chain whose jets the program was checked against.
     pub target: Target,
     /// Calls are resolved in the scope where they're written (see `resolve_custom_call`)
-    pub(super) call_scopes: HashMap<Span, Arc<HashMap<String, parse::Function>>>,
+    pub(super) call_scopes: HashMap<Span, Arc<HashMap<String, langs::simf::parse::Function>>>,
 }
 
 impl AnalysisSnapshot {
@@ -62,7 +62,7 @@ impl AnalysisSnapshot {
         }
     }
 
-    pub fn from_program(program: &parse::Program, text: &str, path: &Path) -> Self {
+    pub fn from_program(program: &langs::simf::parse::Program, text: &str, path: &Path) -> Self {
         let text = Rope::from_str(text);
         let uri = Uri::from_file_path(path).expect("source path produces a valid file URI");
         let mut analysis = Self::new(uri, text);
@@ -70,7 +70,7 @@ impl AnalysisSnapshot {
 
         collect_use_declarations(program.items(), &mut analysis.use_declarations);
         for function in program.items().iter().filter_map(|item| match item {
-            parse::Item::Function(function) => Some(function),
+            langs::simf::parse::Item::Function(function) => Some(function),
             _ => None,
         }) {
             let documentation = documentation(function, &analysis.text);
@@ -106,7 +106,7 @@ impl AnalysisSnapshot {
         let source_file = simplicityhl::source::SourceFile::new(path, Arc::clone(&shared_text));
         let root_uri = Uri::from_file_path(path).expect("source path produces a valid file URI");
 
-        let parsed = Simf::parse(&shared_text, &unstable_features);
+        let parsed = langs::simf::Simf::parse(&shared_text, &unstable_features);
         let Some(program) = parsed.program else {
             let mut snapshot = Self::new(root_uri, Rope::from_str(text));
             snapshot.target = options.target;
@@ -130,32 +130,28 @@ impl AnalysisSnapshot {
         // Add a synthetic main only to the compiler input; all user spans remain unchanged.
         let analysis_source = entry_point::compiler_source(&program, &canonical_source);
 
-        snapshot.compiler_diagnostics = match TemplateAst::new_with_dep(
-            analysis_source,
-            &dependencies,
-            &unstable_features,
-            options.target.jet_hinter(),
-        ) {
-            Ok(template_ast) => {
-                snapshot.resolved = true;
-                snapshot.populate_visible_functions(&template_ast);
-                snapshot.abi = template_ast.generate_abi_meta().ok();
+        snapshot.compiler_diagnostics =
+            match langs::simf::analyze(analysis_source, &dependencies, &options) {
+                Ok(template_ast) => {
+                    snapshot.resolved = true;
+                    snapshot.populate_visible_functions(&template_ast);
+                    snapshot.abi = template_ast.generate_abi_meta().ok();
 
-                template_ast.diagnostics().diagnostics().to_vec()
-            }
-            Err(diagnostics) => {
-                if let Some(source_map) = diagnostics.sources() {
-                    snapshot.populate_sources(source_map);
+                    template_ast.diagnostics().diagnostics().to_vec()
                 }
-                entry_point::remap_imported_main_diagnostics(
-                    &diagnostics,
-                    &program,
-                    &canonical_source,
-                    &dependencies,
-                    &unstable_features,
-                )
-            }
-        };
+                Err(diagnostics) => {
+                    if let Some(source_map) = diagnostics.sources() {
+                        snapshot.populate_sources(source_map);
+                    }
+                    entry_point::remap_imported_main_diagnostics(
+                        &diagnostics,
+                        &program,
+                        &canonical_source,
+                        &dependencies,
+                        &unstable_features,
+                    )
+                }
+            };
 
         snapshot
     }
@@ -207,7 +203,7 @@ impl AnalysisSnapshot {
 }
 
 /// The doc comments above `function` in `text`.
-pub fn documentation(function: &parse::Function, text: &Rope) -> String {
+pub fn documentation(function: &langs::simf::parse::Function, text: &Rope) -> String {
     let start_line = offset_to_position(function.span().start, text)
         .unwrap_or_default()
         .line;

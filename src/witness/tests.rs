@@ -2,8 +2,9 @@ use std::path::Path;
 
 use tower_lsp_server::lsp_types::{Diagnostic, DiagnosticSeverity, Position, Range};
 
-use simplicityhl::TemplateAst;
 use simplicityhl::ast::ElementsJetHinter;
+
+use crate::langs::simf::TemplateAst;
 
 use super::validation::WitnessFileKind;
 use super::*;

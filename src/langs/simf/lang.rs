@@ -1,8 +1,12 @@
+use simplicityhl::TemplateAst;
 use simplicityhl::UnstableFeatures;
 use simplicityhl::error::{Diagnostic, DiagnosticManager};
 use simplicityhl::lexer::{self, Token};
 use simplicityhl::parse;
+use simplicityhl::resolution::DependencyMap;
+use simplicityhl::source::CanonSourceFile;
 
+use crate::config::CompilerOptions;
 use crate::langs::{LangProcessor, LexedToken, Parsed};
 
 /// `SimplicityHL`, the language of `.simf` files.
@@ -37,4 +41,18 @@ impl LangProcessor for Simf {
             diagnostics: diagnostics.diagnostics().to_vec(),
         }
     }
+}
+
+/// Resolve and type-check the program in `source`.
+pub fn analyze(
+    source: CanonSourceFile,
+    dependencies: &DependencyMap,
+    options: &CompilerOptions,
+) -> Result<TemplateAst, DiagnosticManager> {
+    TemplateAst::new_with_dep(
+        source,
+        dependencies,
+        &options.unstable_features(),
+        options.target.jet_hinter(),
+    )
 }
