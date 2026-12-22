@@ -27,7 +27,7 @@ const TOKEN_TYPES: [SemanticTokenType; 6] = [
 /// (1,  3, 4, FUNCTION, 0b11)  main  definition
 /// (1, 12, 4, FUNCTION, 0)     plus  call
 /// ```
-type RawToken = (u32, u32, u32, u32, u32);
+pub type RawToken = (u32, u32, u32, u32, u32);
 
 pub fn legend() -> SemanticTokensLegend {
     SemanticTokensLegend {
@@ -40,7 +40,7 @@ pub fn legend() -> SemanticTokensLegend {
 }
 
 /// The legend index of `kind`.
-fn type_index(kind: &SemanticTokenType) -> u32 {
+pub fn type_index(kind: &SemanticTokenType) -> u32 {
     let index = TOKEN_TYPES
         .iter()
         .position(|token_type| token_type == kind)
@@ -89,13 +89,8 @@ pub fn tokens(snapshot: &AnalysisSnapshot) -> Vec<SemanticToken> {
     encode(raw_tokens)
 }
 
-fn raw_token(span: &Span, text: &ropey::Rope, token_type: u32, modifiers: u32) -> Option<RawToken> {
-    let (start, end) = span_to_positions(span, text).ok()?;
-    range_token(Range::new(start, end), token_type, modifiers)
-}
-
 /// A token for `range` if it is non-empty and on one line.
-fn range_token(range: Range, token_type: u32, modifiers: u32) -> Option<RawToken> {
+pub fn range_token(range: Range, token_type: u32, modifiers: u32) -> Option<RawToken> {
     (range.start.line == range.end.line && range.start.character < range.end.character).then(|| {
         (
             range.start.line,
@@ -105,6 +100,43 @@ fn range_token(range: Range, token_type: u32, modifiers: u32) -> Option<RawToken
             modifiers,
         )
     })
+}
+
+/// Sort the tokens and make each position relative to the previous token: `delta_line` lines down,
+/// then `delta_start` columns from its start on the same line, or from column 0 on a new line.
+pub fn encode(mut tokens: Vec<RawToken>) -> Vec<SemanticToken> {
+    tokens.sort_unstable();
+    tokens.dedup();
+
+    let mut previous_line = 0;
+    let mut previous_character = 0;
+    tokens
+        .into_iter()
+        .map(|(line, character, length, token_type, modifiers)| {
+            let delta_line = line - previous_line;
+            let delta_start = if delta_line == 0 {
+                character - previous_character
+            } else {
+                character
+            };
+
+            previous_line = line;
+            previous_character = character;
+
+            SemanticToken {
+                delta_line,
+                delta_start,
+                length,
+                token_type,
+                token_modifiers_bitset: modifiers,
+            }
+        })
+        .collect()
+}
+
+fn raw_token(span: &Span, text: &ropey::Rope, token_type: u32, modifiers: u32) -> Option<RawToken> {
+    let (start, end) = span_to_positions(span, text).ok()?;
+    range_token(Range::new(start, end), token_type, modifiers)
 }
 
 fn call_spans(call: &parse::Call, tokens: &simplicityhl::lexer::Tokens<'_>) -> Vec<(Span, u32)> {
@@ -165,38 +197,6 @@ fn call_spans(call: &parse::Call, tokens: &simplicityhl::lexer::Tokens<'_>) -> V
     .flatten()
     .map(|span| (span, function))
     .collect()
-}
-
-/// Sort the tokens and make each position relative to the previous token: `delta_line` lines down,
-/// then `delta_start` columns from its start on the same line, or from column 0 on a new line.
-fn encode(mut tokens: Vec<RawToken>) -> Vec<SemanticToken> {
-    tokens.sort_unstable();
-    tokens.dedup();
-
-    let mut previous_line = 0;
-    let mut previous_character = 0;
-    tokens
-        .into_iter()
-        .map(|(line, character, length, token_type, modifiers)| {
-            let delta_line = line - previous_line;
-            let delta_start = if delta_line == 0 {
-                character - previous_character
-            } else {
-                character
-            };
-
-            previous_line = line;
-            previous_character = character;
-
-            SemanticToken {
-                delta_line,
-                delta_start,
-                length,
-                token_type,
-                token_modifiers_bitset: modifiers,
-            }
-        })
-        .collect()
 }
 
 #[cfg(test)]
