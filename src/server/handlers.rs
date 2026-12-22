@@ -205,11 +205,7 @@ impl LanguageServer for Backend {
     ) -> Result<Option<SemanticTokensResult>> {
         let uri = &params.text_document.uri;
 
-        // TODO: implement semantic token highlight for `.simpl` files
-        if FileKind::try_from(uri)
-            .ok()
-            .is_none_or(|kind| is_witness(kind) || kind == FileKind::Simplicity)
-        {
+        if is_witness(uri) {
             return Ok(None);
         }
 
@@ -234,7 +230,7 @@ impl LanguageServer for Backend {
     ) -> Result<Option<DocumentSymbolResponse>> {
         let uri = &params.text_document.uri;
 
-        if FileKind::try_from(uri).ok().is_none_or(is_witness) {
+        if is_witness(uri) {
             return Ok(None);
         }
 
@@ -370,7 +366,7 @@ impl LanguageServer for Backend {
     async fn hover(&self, params: HoverParams) -> Result<Option<Hover>> {
         let uri = &params.text_document_position_params.text_document.uri;
 
-        if FileKind::try_from(uri).ok().is_none_or(is_witness) {
+        if is_witness(uri) {
             return Ok(None);
         }
 

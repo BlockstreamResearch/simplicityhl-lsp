@@ -662,3 +662,42 @@ fn target_setting_change_reanalyzes_open_documents_and_switches_jet_docs() {
 
     server.shutdown();
 }
+
+#[test]
+fn a_program_without_an_extension_has_hover_outline_and_highlighting() {
+    let root = TempDir::new().expect("workspace");
+    let document_uri = file_uri(&root.path().join("contract"));
+    let mut server = LspProcess::spawn();
+    server.initialize(&file_uri(root.path()), &json!({}));
+
+    server.notify(
+        "textDocument/didOpen",
+        &json!({
+            "textDocument": {
+                "uri": document_uri,
+                "languageId": "simplicityhl",
+                "version": 1,
+                "text": "fn helper() {}\nfn main() { helper(); }\n"
+            }
+        }),
+    );
+    server.diagnostics(&document_uri, 1);
+
+    let document = json!({ "textDocument": { "uri": document_uri } });
+    let hover = server.request(
+        2,
+        "textDocument/hover",
+        &json!({
+            "textDocument": { "uri": document_uri },
+            "position": { "line": 1, "character": 14 }
+        }),
+    );
+    let symbols = server.request(3, "textDocument/documentSymbol", &document);
+    let tokens = server.request(4, "textDocument/semanticTokens/full", &document);
+
+    assert!(hover["result"].is_object(), "{hover}");
+    assert!(symbols["result"].is_array(), "{symbols}");
+    assert!(tokens["result"].is_object(), "{tokens}");
+
+    server.shutdown();
+}
