@@ -13,7 +13,7 @@ use simplicityhl::{AbiMeta, UnstableFeature};
 use crate::config::{CompilerOptions, Settings, Target};
 use crate::langs;
 use crate::langs::LangProcessor;
-use crate::langs::simf::use_items;
+use crate::langs::simf::{ImportKinds, use_items};
 use crate::project::ProjectContext;
 use crate::text::{get_comments_from_lines, offset_to_position};
 
@@ -45,6 +45,8 @@ pub struct AnalysisSnapshot {
     pub target: Target,
     /// Calls are resolved in the scope where they're written (see `resolve_custom_call`)
     pub(super) call_scopes: HashMap<Span, Arc<HashMap<String, langs::simf::parse::Function>>>,
+    /// The kinds of names each `use` declaration of the root imports.
+    pub import_kinds: ImportKinds,
 }
 
 impl AnalysisSnapshot {
@@ -60,6 +62,7 @@ impl AnalysisSnapshot {
             abi: None,
             target: Target::default(),
             call_scopes: HashMap::new(),
+            import_kinds: ImportKinds::default(),
         }
     }
 

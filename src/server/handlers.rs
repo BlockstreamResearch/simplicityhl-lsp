@@ -218,7 +218,7 @@ impl LanguageServer for Backend {
         let data = doc
             .program
             .as_ref()
-            .map(|program| simf::semantic_tokens::tokens(program, &doc.text))
+            .map(|program| simf::semantic_tokens::tokens(program, &doc.text, &doc.import_kinds))
             .unwrap_or_default();
 
         Ok(Some(SemanticTokensResult::Tokens(SemanticTokens {

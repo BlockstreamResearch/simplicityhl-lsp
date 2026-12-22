@@ -9,4 +9,4 @@ pub use simplicityhl::{TemplateAst, parse};
 
 pub use self::lang::{Simf, analyze};
 
-pub(crate) use self::imports::use_items;
+pub(crate) use self::imports::{ImportKinds, ItemKind, use_items};

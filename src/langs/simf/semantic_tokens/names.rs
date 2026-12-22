@@ -11,7 +11,7 @@ use simplicityhl::types::AliasedType;
 
 use crate::langs::LexedToken;
 use crate::langs::simf::parse::{self, CallName, SingleExpressionInner};
-use crate::langs::simf::{Token, use_items};
+use crate::langs::simf::{ImportKinds, ItemKind, Token, use_items};
 use crate::semantic_tokens::{RawToken, TokenModifiers, TokenType};
 
 /// Length of `jet` in `jet::add_32`, which the lexer reads as one token.
@@ -28,6 +28,7 @@ type Scope<'a> = HashMap<&'a str, TokenType>;
 // TODO: Remove the token cursor once SimplicityHL's parse tree has the spans of names.
 pub struct NameCollector<'a> {
     text: &'a Rope,
+    import_kinds: &'a ImportKinds,
     tokens: &'a [LexedToken<Token<'a>>],
     /// Index of the next token to read.
     next: usize,
@@ -43,10 +44,12 @@ impl<'a> NameCollector<'a> {
     pub fn collect(
         text: &'a Rope,
         program: &'a parse::Program,
+        import_kinds: &'a ImportKinds,
         tokens: &'a [LexedToken<Token<'a>>],
     ) -> Vec<RawToken> {
         let mut collector = Self {
             text,
+            import_kinds,
             tokens,
             next: 0,
             types: Scope::new(),
@@ -60,7 +63,9 @@ impl<'a> NameCollector<'a> {
 
     /// The items of one module. It doesn't see the names of the module around it.
     fn module_items(&mut self, items: &'a [parse::Item]) {
-        let outer_types = std::mem::replace(&mut self.types, declared_types(items));
+        let outer_types =
+            std::mem::replace(&mut self.types, declared_types(self.import_kinds, items));
+
         for item in items {
             self.item(item);
         }
@@ -89,7 +94,8 @@ impl<'a> NameCollector<'a> {
                 self.name(name, TokenType::Namespace, TokenModifiers::Declaration);
                 self.module_items(module.items());
             }
-            parse::Item::Use(_) | parse::Item::Ignored => {}
+            parse::Item::Use(use_decl) => self.use_declaration(use_decl),
+            parse::Item::Ignored => {}
         }
     }
 
@@ -105,6 +111,33 @@ impl<'a> NameCollector<'a> {
 
             for ty in variant.payload() {
                 self.aliases_in(ty);
+            }
+        }
+    }
+
+    fn use_declaration(&mut self, use_decl: &parse::UseDecl) {
+        // `crate` is a keyword, which `name` doesn't match.
+        for segment in use_decl.path() {
+            self.name(segment.as_str(), TokenType::Namespace, TokenModifiers::None);
+        }
+
+        for (original, alias) in use_items(use_decl) {
+            let local_name = alias.as_ref().unwrap_or(original).as_str();
+
+            let Some(kind) = self.import_kinds.get(use_decl, local_name) else {
+                continue;
+            };
+            let kind = match kind {
+                ItemKind::Function => TokenType::Function,
+                ItemKind::TypeAlias => TokenType::Type,
+                ItemKind::Enum => TokenType::Enum,
+                ItemKind::Module => TokenType::Namespace,
+            };
+
+            self.name(original.as_str(), kind, TokenModifiers::None);
+
+            if alias.is_some() {
+                self.name(local_name, kind, TokenModifiers::Declaration);
             }
         }
     }
@@ -404,7 +437,7 @@ impl<'a> NameCollector<'a> {
 }
 
 /// The type aliases and enums that `items` declare or import.
-fn declared_types(items: &[parse::Item]) -> Scope<'_> {
+fn declared_types<'a>(import_kinds: &ImportKinds, items: &'a [parse::Item]) -> Scope<'a> {
     let mut types = Scope::new();
     for item in items {
         match item {
@@ -414,11 +447,16 @@ fn declared_types(items: &[parse::Item]) -> Scope<'_> {
             parse::Item::EnumDeclaration(declaration) => {
                 types.insert(declaration.name().as_str(), TokenType::Enum);
             }
-            // Only looked up where a type is expected, so an imported function does no harm.
+            // Only looked up where a type is expected, so an import that is something else, or
+            // isn't resolved, can count as a type.
             parse::Item::Use(use_decl) => {
                 for (original, alias) in use_items(use_decl) {
                     let name = alias.as_ref().unwrap_or(original).as_str();
-                    types.insert(name, TokenType::Type);
+                    let kind = match import_kinds.get(use_decl, name) {
+                        Some(ItemKind::Enum) => TokenType::Enum,
+                        _ => TokenType::Type,
+                    };
+                    types.insert(name, kind);
                 }
             }
             parse::Item::Function(_) | parse::Item::Module(_) | parse::Item::Ignored => {}

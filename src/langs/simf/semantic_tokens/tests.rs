@@ -1,8 +1,12 @@
+use std::fs;
+
+use tempfile::TempDir;
 use tower_lsp_server::lsp_types::{Position, SemanticToken};
 
 use simplicityhl::UnstableFeatures;
 
 use crate::analysis::AnalysisSnapshot;
+use crate::config::Settings;
 use crate::langs::LangProcessor;
 use crate::langs::simf::Simf;
 use crate::semantic_tokens::TokenType::{
@@ -26,6 +30,29 @@ fn snapshot(source: &str) -> AnalysisSnapshot {
     )
 }
 
+/// Analyze `main.simf` with `source`, next to `lib.simf` with `library`.
+fn analyze_with_library(source: &str, library: &str) -> AnalysisSnapshot {
+    let project = TempDir::new().unwrap();
+    let directory = project.path().join("simf");
+    let path = directory.join("main.simf");
+
+    fs::create_dir(&directory).unwrap();
+    fs::write(
+        project.path().join("Simplex.toml"),
+        "[build]\nunstable_features = ['imports', 'enums']\n",
+    )
+    .unwrap();
+    fs::write(directory.join("lib.simf"), library).unwrap();
+    fs::write(&path, source).unwrap();
+
+    AnalysisSnapshot::analyze(
+        source,
+        &path,
+        &Settings::default(),
+        &[project.path().to_path_buf()],
+    )
+}
+
 /// Every token of `snapshot` in order, with its text in `source`.
 fn describe<'a>(
     snapshot: &AnalysisSnapshot,
@@ -34,7 +61,7 @@ fn describe<'a>(
     let program = snapshot.program.as_ref().expect("source parsed");
     let mut start = Position::default();
 
-    tokens(program, &snapshot.text)
+    tokens(program, &snapshot.text, &snapshot.import_kinds)
         .iter()
         .map(|token| {
             if token.delta_line > 0 {
@@ -331,6 +358,76 @@ fn skips_the_compiler_version_directive() {
         [
             ("main", Function, TokenModifiers::DeclarationAndDefinition),
             ("a", Variable, TokenModifiers::Declaration),
+        ]
+    );
+}
+
+#[test]
+fn marks_imported_names_by_what_they_name() {
+    let library = "\
+pub mod math { pub fn add() {} pub type Sum = u64; }
+pub use crate::lib::math::add;
+";
+    let source = "\
+use crate::lib::{add as plus, math};
+use crate::lib::math::Sum;
+pub enum Action { Cold }
+mod inner {
+    use crate::Action;
+    fn f(action: Action) {}
+}
+fn main() {
+    let sum: Sum = 1;
+    plus();
+}
+";
+    let snapshot = analyze_with_library(source, library);
+    let described = describe(&snapshot, source);
+
+    assert!(snapshot.compiler_diagnostics.is_empty());
+    assert_eq!(
+        described,
+        [
+            ("lib", Namespace, TokenModifiers::None),
+            ("add", Function, TokenModifiers::None),
+            ("plus", Function, TokenModifiers::Declaration),
+            ("math", Namespace, TokenModifiers::None),
+            ("lib", Namespace, TokenModifiers::None),
+            ("math", Namespace, TokenModifiers::None),
+            ("Sum", Type, TokenModifiers::None),
+            ("Action", Enum, TokenModifiers::Declaration),
+            ("Cold", EnumMember, TokenModifiers::Declaration),
+            ("inner", Namespace, TokenModifiers::Declaration),
+            ("Action", Enum, TokenModifiers::None),
+            ("f", Function, TokenModifiers::DeclarationAndDefinition),
+            ("action", Parameter, TokenModifiers::Declaration),
+            ("Action", Enum, TokenModifiers::None),
+            ("main", Function, TokenModifiers::DeclarationAndDefinition),
+            ("sum", Variable, TokenModifiers::Declaration),
+            ("Sum", Type, TokenModifiers::None),
+            ("plus", Function, TokenModifiers::None),
+        ]
+    );
+}
+
+/// While the program has a type error, the compiler doesn't say what an import names.
+#[test]
+fn keeps_other_names_while_an_import_is_unresolved() {
+    let library = "pub type Sum = u64;";
+    let source = "\
+use crate::lib::Sum;
+fn main() { let sum: Sum = true; }
+";
+    let snapshot = analyze_with_library(source, library);
+    let described = describe(&snapshot, source);
+
+    assert_eq!(
+        described,
+        [
+            ("lib", Namespace, TokenModifiers::None),
+            ("main", Function, TokenModifiers::DeclarationAndDefinition),
+            ("sum", Variable, TokenModifiers::Declaration),
+            ("Sum", Type, TokenModifiers::None),
         ]
     );
 }
