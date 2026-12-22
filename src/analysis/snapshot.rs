@@ -6,19 +6,19 @@ use ropey::Rope;
 use tower_lsp_server::UriExt;
 use tower_lsp_server::lsp_types::Uri;
 
-use simplicityhl::error::{
-    Diagnostic as CompilerDiagnostic, DiagnosticManager, Error as CompilerError, Span,
-};
-use simplicityhl::parse::ParseFromStrWithErrors;
+use simplicityhl::error::{Diagnostic as CompilerDiagnostic, Error as CompilerError, Span};
 use simplicityhl::source::CanonSourceFile;
-use simplicityhl::{AbiMeta, TemplateAst, UnstableFeature, parse};
+use simplicityhl::{AbiMeta, UnstableFeature};
 
 use crate::config::{CompilerOptions, Settings, Target};
+use crate::langs;
+use crate::langs::LangProcessor;
+use crate::langs::simf::{ImportKinds, use_items};
 use crate::project::ProjectContext;
 use crate::text::{get_comments_from_lines, offset_to_position};
 
 use super::entry_point;
-use super::resolution::{collect_use_declarations, use_items};
+use super::resolution::collect_use_declarations;
 use super::sources::{Functions, SourceSet};
 
 /// Immutable result of analyzing one open root document.
@@ -26,12 +26,12 @@ use super::sources::{Functions, SourceSet};
 pub struct AnalysisSnapshot {
     /// Names visible at the root's top level.
     pub functions: Functions,
-    /// Whether the root parsed. If not, [`Self::functions`] is empty.
-    parsed: bool,
+    /// The root's parse tree, or `None` if it doesn't parse. Then [`Self::functions`] is empty.
+    pub program: Option<langs::simf::parse::Program>,
     /// Whether the compiler returned the resolved program. If not, [`Self::functions`] has only
     /// the root's own functions.
     resolved: bool,
-    pub use_declarations: Vec<parse::UseDecl>,
+    pub use_declarations: Vec<langs::simf::parse::UseDecl>,
     /// Maps a span's `file_id` to the URI and text of the file it belongs to.
     pub sources: SourceSet,
     /// The root file's text this snapshot was analyzed from;
@@ -44,14 +44,16 @@ pub struct AnalysisSnapshot {
     /// Chain whose jets the program was checked against.
     pub target: Target,
     /// Calls are resolved in the scope where they're written (see `resolve_custom_call`)
-    pub(super) call_scopes: HashMap<Span, Arc<HashMap<String, parse::Function>>>,
+    pub(super) call_scopes: HashMap<Span, Arc<HashMap<String, langs::simf::parse::Function>>>,
+    /// The kinds of names each `use` declaration of the root imports.
+    pub import_kinds: ImportKinds,
 }
 
 impl AnalysisSnapshot {
     pub fn new(uri: Uri, text: Rope) -> Self {
         Self {
             functions: Functions::default(),
-            parsed: false,
+            program: None,
             resolved: false,
             use_declarations: Vec::new(),
             sources: SourceSet::root(uri, text.clone()),
@@ -60,18 +62,19 @@ impl AnalysisSnapshot {
             abi: None,
             target: Target::default(),
             call_scopes: HashMap::new(),
+            import_kinds: ImportKinds::default(),
         }
     }
 
-    pub fn from_program(program: &parse::Program, text: &str, path: &Path) -> Self {
+    pub fn from_program(program: &langs::simf::parse::Program, text: &str, path: &Path) -> Self {
         let text = Rope::from_str(text);
         let uri = Uri::from_file_path(path).expect("source path produces a valid file URI");
         let mut analysis = Self::new(uri, text);
-        analysis.parsed = true;
+        analysis.program = Some(program.clone());
 
         collect_use_declarations(program.items(), &mut analysis.use_declarations);
         for function in program.items().iter().filter_map(|item| match item {
-            parse::Item::Function(function) => Some(function),
+            langs::simf::parse::Item::Function(function) => Some(function),
             _ => None,
         }) {
             let documentation = documentation(function, &analysis.text);
@@ -103,20 +106,16 @@ impl AnalysisSnapshot {
             },
         };
         let unstable_features = options.unstable_features();
-        let mut diagnostics = DiagnosticManager::new();
         let shared_text: Arc<str> = Arc::from(text);
         let source_file = simplicityhl::source::SourceFile::new(path, Arc::clone(&shared_text));
         let root_uri = Uri::from_file_path(path).expect("source path produces a valid file URI");
 
-        let Some(program) = parse::Program::parse_from_str_with_errors(
-            0,
-            shared_text.as_ref(),
-            &unstable_features,
-            &mut diagnostics,
-        ) else {
+        let parsed = langs::simf::Simf::parse(&shared_text, &unstable_features);
+        let Some(program) = parsed.program else {
             let mut snapshot = Self::new(root_uri, Rope::from_str(text));
             snapshot.target = options.target;
-            snapshot.compiler_diagnostics = diagnostics.diagnostics().to_vec();
+            snapshot.compiler_diagnostics = parsed.diagnostics;
+
             return snapshot;
         };
 
@@ -124,43 +123,39 @@ impl AnalysisSnapshot {
         snapshot.target = options.target;
         let dependencies = match project.and_then(|project| project.dependency_map(path)) {
             Ok(dependencies) => dependencies,
-            Err(error) => return snapshot.stopped(diagnostics, error.to_string()),
+            Err(error) => return snapshot.stopped(parsed.diagnostics, error.to_string()),
         };
         let canonical_source: CanonSourceFile = match source_file.try_into() {
             Ok(source) => source,
-            Err(error) => return snapshot.stopped(diagnostics, error),
+            Err(error) => return snapshot.stopped(parsed.diagnostics, error),
         };
 
         // The compiler requires an entry point, while editors also analyze library files.
         // Add a synthetic main only to the compiler input; all user spans remain unchanged.
         let analysis_source = entry_point::compiler_source(&program, &canonical_source);
 
-        snapshot.compiler_diagnostics = match TemplateAst::new_with_dep(
-            analysis_source,
-            &dependencies,
-            &unstable_features,
-            options.target.jet_hinter(),
-        ) {
-            Ok(template_ast) => {
-                snapshot.resolved = true;
-                snapshot.populate_visible_functions(&template_ast);
-                snapshot.abi = template_ast.generate_abi_meta().ok();
+        snapshot.compiler_diagnostics =
+            match langs::simf::analyze(analysis_source, &dependencies, &options) {
+                Ok(template_ast) => {
+                    snapshot.resolved = true;
+                    snapshot.populate_visible_functions(&template_ast);
+                    snapshot.abi = template_ast.generate_abi_meta().ok();
 
-                template_ast.diagnostics().diagnostics().to_vec()
-            }
-            Err(diagnostics) => {
-                if let Some(source_map) = diagnostics.sources() {
-                    snapshot.populate_sources(source_map);
+                    template_ast.diagnostics().diagnostics().to_vec()
                 }
-                entry_point::remap_imported_main_diagnostics(
-                    &diagnostics,
-                    &program,
-                    &canonical_source,
-                    &dependencies,
-                    &unstable_features,
-                )
-            }
-        };
+                Err(diagnostics) => {
+                    if let Some(source_map) = diagnostics.sources() {
+                        snapshot.populate_sources(source_map);
+                    }
+                    entry_point::remap_imported_main_diagnostics(
+                        &diagnostics,
+                        &program,
+                        &canonical_source,
+                        &dependencies,
+                        &unstable_features,
+                    )
+                }
+            };
 
         snapshot
     }
@@ -178,7 +173,7 @@ impl AnalysisSnapshot {
         let Some(mut previous) = previous else {
             return self.functions.clone();
         };
-        if !self.parsed {
+        if self.program.is_none() {
             return previous;
         }
 
@@ -199,19 +194,20 @@ impl AnalysisSnapshot {
     }
 
     /// End an analysis that stopped before type checking, with `message` at the top of the file.
-    fn stopped(mut self, mut diagnostics: DiagnosticManager, message: String) -> Self {
+    fn stopped(mut self, mut diagnostics: Vec<CompilerDiagnostic>, message: String) -> Self {
         diagnostics.push(CompilerDiagnostic::new(
             CompilerError::CannotParse { msg: message },
             Span::new(0, 0..0),
         ));
 
-        self.compiler_diagnostics = diagnostics.diagnostics().to_vec();
+        self.compiler_diagnostics = diagnostics;
+
         self
     }
 }
 
 /// The doc comments above `function` in `text`.
-pub fn documentation(function: &parse::Function, text: &Rope) -> String {
+pub fn documentation(function: &langs::simf::parse::Function, text: &Rope) -> String {
     let start_line = offset_to_position(function.span().start, text)
         .unwrap_or_default()
         .line;

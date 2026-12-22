@@ -2,11 +2,10 @@ use tower_lsp_server::lsp_types::{
     Hover, HoverContents, MarkupContent, MarkupKind, Position, Range,
 };
 
-use simplicityhl::parse::CallName;
-
 use crate::analysis::AnalysisSnapshot;
 use crate::completion;
 use crate::error::LspError;
+use crate::langs::simf::parse::CallName;
 use crate::text::{get_call_span, position_to_span, span_to_positions};
 
 /// Signature and documentation of the function called at `position`.

@@ -1,11 +1,13 @@
 use miniscript::iter::TreeLike;
 use tower_lsp_server::lsp_types::{self, GotoDefinitionResponse, Location, Position, Range, Uri};
 
-use simplicityhl::parse::CallName;
-use simplicityhl::{error, lexer, parse};
+use simplicityhl::error;
 
-use crate::analysis::{AnalysisSnapshot, use_items};
+use crate::analysis::AnalysisSnapshot;
 use crate::error::LspError;
+use crate::langs::simf::parse::{self, CallName};
+use crate::langs::simf::{Simf, Token, use_items};
+use crate::langs::{LangProcessor, LexedToken};
 use crate::text::{get_call_span, offset_to_position, span_contains, span_to_positions};
 
 impl AnalysisSnapshot {
@@ -94,18 +96,22 @@ impl AnalysisSnapshot {
             .to_string();
 
         // The parse tree has no span for the name, so find the `fn <name>` tokens in the source.
-        let tokens = lexer::lex(span.file_id, &function_source, 0)
-            .0
-            .ok_or_else(|| {
-                LspError::FunctionNotFound(format!("Function with name {name} not found"))
-            })?;
-        let name_span = tokens
+        let tokens = Simf::lex(&function_source).ok_or_else(|| {
+            LspError::FunctionNotFound(format!("Function with name {name} not found"))
+        })?;
+
+        let name_range = tokens
             .windows(2)
             .find_map(|pair| match pair {
                 [
-                    (lexer::Token::Fn, _),
-                    (lexer::Token::Ident(ident), ident_span),
-                ] if *ident == name.as_str() => Some(*ident_span),
+                    LexedToken {
+                        token: Token::Fn, ..
+                    },
+                    LexedToken {
+                        token: Token::Ident(ident),
+                        range,
+                    },
+                ] if *ident == name.as_str() => Some(range),
                 _ => None,
             })
             .ok_or_else(|| {
@@ -115,8 +121,8 @@ impl AnalysisSnapshot {
             })?;
 
         Ok(lsp_types::Range::new(
-            offset_to_position(span.start + name_span.start, source)?,
-            offset_to_position(span.start + name_span.end, source)?,
+            offset_to_position(span.start + name_range.start, source)?,
+            offset_to_position(span.start + name_range.end, source)?,
         ))
     }
 
@@ -130,16 +136,18 @@ impl AnalysisSnapshot {
 
         // Identifiers after `use`, in order: the path segments, then each item and its alias.
         let source = self.text.to_string();
-        let tokens = lexer::lex(0, &source, 0).0?;
+        let tokens = Simf::lex(&source)?;
         let selected = tokens
             .iter()
-            .filter(|(_, span)| {
-                span.start >= use_decl.span().start && span.end <= use_decl.span().end
+            .filter(|LexedToken { range, .. }| {
+                range.start >= use_decl.span().start && range.end <= use_decl.span().end
             })
-            .skip_while(|(token, _)| !matches!(token, lexer::Token::Use))
+            .skip_while(|lexed| !matches!(lexed.token, Token::Use))
             .skip(1)
-            .filter(|(token, _)| matches!(token, lexer::Token::Crate | lexer::Token::Ident(_)))
-            .position(|(_, span)| span_contains(span, &token_span))?;
+            .filter(|lexed| matches!(lexed.token, Token::Crate | Token::Ident(_)))
+            .position(|LexedToken { range, .. }| {
+                range.start <= token_span.start && range.end >= token_span.end
+            })?;
 
         // Each item takes one identifier, plus one for its alias; both name the local binding.
         let mut local_names = use_items(use_decl).iter().flat_map(|(original, alias)| {

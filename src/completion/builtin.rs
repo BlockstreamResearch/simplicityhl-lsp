@@ -2,14 +2,14 @@ use std::num::NonZero;
 
 use simplicityhl::{
     num::NonZeroPow2Usize,
-    parse::CallName,
     str::{AliasName, FunctionName},
     types::AliasedType,
 };
 
 use crate::completion::types::FunctionTemplate;
+use crate::langs::simf::parse::CallName;
 
-/// Get completion of builtin functions. They are all defined in [`simplicityhl::parse::CallName`]
+/// Get completion of builtin functions. They are all defined in [`CallName`]
 pub fn get_builtin_functions() -> Vec<FunctionTemplate> {
     let ty = AliasedType::from(AliasName::from_str_unchecked("T"));
     let function_name = FunctionName::from_str_unchecked("fn");
@@ -35,7 +35,7 @@ pub fn get_builtin_functions() -> Vec<FunctionTemplate> {
     functions.iter().filter_map(match_callname).collect()
 }
 
-/// Match [`simplicityhl::parse::CallName`] and return [`FunctionTemplate`]
+/// Match [`CallName`] and return [`FunctionTemplate`]
 pub fn match_callname(call: &CallName) -> Option<FunctionTemplate> {
     let doc = builtin_documentation(call);
     match call {
