@@ -163,16 +163,20 @@ impl LanguageServer for Backend {
     }
 
     async fn did_save(&self, params: DidSaveTextDocumentParams) {
-        if let Some(text) = params.text {
-            let Some(input) =
-                self.workspace
-                    .write()
-                    .await
-                    .begin_change(&params.text_document.uri, &text, None)
-            else {
-                return;
-            };
+        let uri = params.text_document.uri;
+        let input = match params.text {
+            // Sync is `FULL`, so this is normally the text already stored.
+            Some(text) => self.workspace.write().await.begin_change(&uri, &text, None),
+            None => None,
+        };
 
+        if !is_witness(&uri) {
+            // Open files that import this one read it from disk, so their analyses are stale too.
+            self.reanalyze_open_documents().await;
+            return;
+        }
+
+        if let Some(input) = input {
             self.on_change(input).await;
         }
     }
@@ -465,7 +469,7 @@ impl Backend {
     }
 
     /// Re-run analysis for every open document, after configuration that affects
-    /// dependency resolution has changed.
+    /// dependency resolution, or a file they may import, has changed.
     async fn reanalyze_open_documents(&self) {
         let documents = self.workspace.write().await.begin_reanalysis();
         for input in documents {

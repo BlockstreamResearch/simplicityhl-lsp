@@ -381,6 +381,71 @@ fn formatting_replaces_the_unsaved_buffer_with_simfmt_output() {
     server.shutdown();
 }
 
+#[test]
+fn saving_a_file_reanalyzes_the_open_files_that_import_it() {
+    let root = TempDir::new().expect("workspace");
+    let source_dir = root.path().join("simf");
+    fs::create_dir(&source_dir).expect("source directory");
+    fs::write(
+        root.path().join("Simplex.toml"),
+        "[build]\nunstable_features = ['imports']\n",
+    )
+    .expect("manifest");
+    let library = source_dir.join("b.simf");
+    let one_parameter = "pub fn check(x: u32) -> u32 { x }\n";
+    let two_parameters = "pub fn check(x: u32, y: u32) -> u32 { x }\n";
+    fs::write(&library, one_parameter).expect("library source");
+    let main = source_dir.join("a.simf");
+    let main_text = "use crate::b::check;\nfn main() { let y: u32 = check(1); }\n";
+    fs::write(&main, main_text).expect("source");
+
+    // No watched-file events: the client didn't offer them, as for files outside the
+    // workspace folders.
+    let mut server = LspProcess::spawn();
+    server.initialize(&file_uri(root.path()), &json!({}));
+    let (main_uri, library_uri) = (file_uri(&main), file_uri(&library));
+    for (uri, text) in [(&main_uri, main_text), (&library_uri, one_parameter)] {
+        server.notify(
+            "textDocument/didOpen",
+            &json!({
+                "textDocument": {
+                    "uri": uri,
+                    "languageId": "simplicityhl",
+                    "version": 1,
+                    "text": text
+                }
+            }),
+        );
+    }
+    let opened = server.diagnostics(&main_uri, 1);
+    assert_eq!(opened["params"]["diagnostics"], json!([]));
+
+    let save_library = |server: &mut LspProcess, version: i32, text: &str| {
+        fs::write(&library, text).expect("library source");
+        server.notify(
+            "textDocument/didChange",
+            &json!({
+                "textDocument": { "uri": library_uri, "version": version },
+                "contentChanges": [{ "text": text }]
+            }),
+        );
+        server.notify(
+            "textDocument/didSave",
+            &json!({ "textDocument": { "uri": library_uri }, "text": text }),
+        );
+        server.diagnostics(&main_uri, 1)["params"]["diagnostics"].clone()
+    };
+
+    let broken = save_library(&mut server, 2, two_parameters);
+    assert!(
+        broken.as_array().is_some_and(|items| !items.is_empty()),
+        "{broken}"
+    );
+    let fixed = save_library(&mut server, 3, one_parameter);
+    assert_eq!(fixed, json!([]));
+    server.shutdown();
+}
+
 fn assert_diagnostics_use_opened_uri(root: &TempDir, document_uri: &str) {
     let root_uri = file_uri(root.path());
     let source = "fn main() -> u32 { false }\n";
