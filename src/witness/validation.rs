@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use ropey::Rope;
+use thiserror::Error;
 use tower_lsp_server::lsp_types::{Diagnostic, DiagnosticSeverity, Range, Uri};
 
 use simplicityhl::error::DiagnosticManager;
@@ -10,16 +11,9 @@ use simplicityhl::{
     WitnessTypes, WitnessValues,
 };
 
+use crate::analysis::FileKind;
+
 use super::ranges::{error_range, key_spans, name_range};
-
-const WITNESS_EXT: &str = "wit";
-const ARGS_EXT: &str = "args";
-const PROGRAM_EXT: &str = "simf";
-
-/// In our context witness files are arguments with `.args` extension and witness with `.wit`.
-pub fn is_witness_file(path: &Path) -> bool {
-    WitnessFileKind::from_path(path).is_some()
-}
 
 /// What a witness file holds values for, told by its extension.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,22 +24,12 @@ pub enum WitnessFileKind {
     Arguments,
 }
 
+/// The file is not a [`WitnessFileKind`].
+#[derive(Debug, Error, PartialEq, Eq)]
+#[error("not a `.wit` or `.args` file")]
+pub struct NotWitnessFile;
+
 impl WitnessFileKind {
-    /// The kind of the file at `path`, or `None` if it is not a witness file.
-    pub fn from_path(path: &Path) -> Option<Self> {
-        Self::from_extension(path.extension()?.to_str()?)
-    }
-
-    fn from_extension(extension: &str) -> Option<Self> {
-        if extension.eq_ignore_ascii_case(WITNESS_EXT) {
-            Some(Self::Witness)
-        } else if extension.eq_ignore_ascii_case(ARGS_EXT) {
-            Some(Self::Arguments)
-        } else {
-            None
-        }
-    }
-
     /// Names and types that `program` declares for this kind of file.
     fn declared(self, program: &AbiMeta) -> &HashMap<TemplateProgramWitness, ResolvedType> {
         match self {
@@ -89,15 +73,35 @@ impl WitnessFileKind {
     }
 }
 
+impl TryFrom<&Path> for WitnessFileKind {
+    type Error = NotWitnessFile;
+
+    fn try_from(path: &Path) -> Result<Self, Self::Error> {
+        match FileKind::try_from(path) {
+            Ok(FileKind::Witness) => Ok(Self::Witness),
+            Ok(FileKind::Arguments) => Ok(Self::Arguments),
+            Ok(FileKind::Program | FileKind::Simplicity) | Err(_) => Err(NotWitnessFile),
+        }
+    }
+}
+
+/// Whether `uri` is a witness or arguments file.
+pub fn is_witness(uri: &Uri) -> bool {
+    matches!(
+        FileKind::try_from(uri),
+        Ok(FileKind::Witness | FileKind::Arguments)
+    )
+}
+
 /// The `.simf` program next to a witness or arguments file: `p2pk.wit` belongs to `p2pk.simf`.
 /// Only the extension changes, so the URI matches the program's open document.
 pub fn program_uri(uri: &Uri) -> Option<Uri> {
-    let (base, extension) = uri.as_str().rsplit_once('.')?;
-    if base.ends_with('/') || WitnessFileKind::from_extension(extension).is_none() {
-        return None;
-    }
+    let path = Path::new(uri.as_str());
+    WitnessFileKind::try_from(path).ok()?;
 
-    format!("{base}.{PROGRAM_EXT}").parse().ok()
+    let program = path.with_extension(FileKind::Program.extension());
+
+    program.to_str()?.parse().ok()
 }
 
 /// Validate a witness or arguments (`.wit` or `.args`) document and return diagnostics in LSP coordinates.
@@ -124,7 +128,7 @@ pub fn validate(text: &str) -> Vec<Diagnostic> {
 /// Check a document that passed [`validate`] against the names and types its program declares.
 /// Each name is checked on its own, so every bad value is reported at its key.
 pub fn validate_against_program(text: &str, path: &Path, program: &AbiMeta) -> Vec<Diagnostic> {
-    let Some(kind) = WitnessFileKind::from_path(path) else {
+    let Ok(kind) = WitnessFileKind::try_from(path) else {
         return Vec::new();
     };
 

@@ -15,10 +15,11 @@ use simplicityhl::parse::ParseFromStrWithErrors;
 use simplicityhl::{UnstableFeatures, parse};
 use smplx_build::CONFIG_FILENAME;
 
-use super::*;
-
 use crate::config::{Settings, Target};
 use crate::workspace::WorkspaceState;
+
+use super::sources::UnknownFileKind;
+use super::*;
 
 fn temp_project(source: &str) -> (TempDir, PathBuf) {
     let temp = TempDir::new().expect("temp dir");
@@ -588,4 +589,33 @@ fn test_parse_program_invalid_ast() {
         "Expected error on return type"
     );
     assert!(doc.is_some(), "Expected problem in AST build, not parse");
+}
+
+#[test]
+fn file_kind_comes_from_the_extension_case_insensitively() {
+    use FileKind::{Arguments, Program, Simplicity, Witness};
+
+    for (path, kind) in [
+        ("contract.simf", Some(Program)),
+        ("contract.wit", Some(Witness)),
+        ("contract.args", Some(Arguments)),
+        ("contract.simpl", Some(Simplicity)),
+        ("contract.SIMPL", Some(Simplicity)),
+        ("contract.simpl.json", None),
+        ("simpl", None),
+    ] {
+        assert_eq!(FileKind::try_from(Path::new(path)).ok(), kind, "{path}");
+    }
+}
+
+#[test]
+fn file_kind_parses_from_an_extension_and_a_uri() {
+    let uri = "file:///dir/P2PK.WIT".parse::<Uri>().expect("URI");
+    let untitled = "untitled:Untitled-1".parse::<Uri>().expect("URI");
+
+    assert_eq!("args".parse(), Ok(FileKind::Arguments));
+    assert_eq!(".args".parse::<FileKind>(), Err(UnknownFileKind));
+
+    assert_eq!(FileKind::try_from(&uri), Ok(FileKind::Witness));
+    assert_eq!(FileKind::try_from(&untitled), Err(UnknownFileKind));
 }
