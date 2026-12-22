@@ -85,13 +85,10 @@ impl TryFrom<&Path> for WitnessFileKind {
     }
 }
 
-/// Whether `file`, a [`Uri`], a [`Path`] or a [`FileKind`], is a witness or arguments file.
-pub fn is_witness<T>(file: T) -> bool
-where
-    FileKind: TryFrom<T>,
-{
+/// Whether `uri` is a witness or arguments file.
+pub fn is_witness(uri: &Uri) -> bool {
     matches!(
-        FileKind::try_from(file),
+        FileKind::try_from(uri),
         Ok(FileKind::Witness | FileKind::Arguments)
     )
 }
