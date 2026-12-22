@@ -603,6 +603,92 @@ fn definition_resolves_imports_and_calls_across_non_crate_reexports_over_stdio()
 }
 
 #[test]
+fn references_on_a_built_in_list_each_call_once_from_every_open_file() {
+    const MATH: &str = "\
+pub fn add() {
+    let a: u32 = 1;
+    let b: u32 = <u32>::into(a);
+}
+";
+    // Imports `add` twice, so its analysis holds the `into` call in `add` twice.
+    const MAIN: &str = "\
+use crate::math::{add as plus, add as plus2};
+
+fn main() {
+    plus();
+    plus2();
+
+    let c: u32 = 2;
+    let d: u32 = <u32>::into(c);
+}
+";
+    const OTHER: &str = "\
+fn other() {
+    let e: u32 = 3;
+    let f: u32 = <u32>::into(e);
+}
+";
+
+    let root = TempDir::new().expect("workspace");
+    let root_path = root.path().canonicalize().expect("canonical workspace");
+    let source_dir = root_path.join("simf");
+    fs::create_dir(&source_dir).expect("source directory");
+    fs::write(
+        root_path.join("Simplex.toml"),
+        "[build]\nunstable_features = ['imports']\n",
+    )
+    .expect("manifest");
+    for (name, text) in [
+        ("math.simf", MATH),
+        ("main.simf", MAIN),
+        ("other.simf", OTHER),
+    ] {
+        fs::write(source_dir.join(name), text).expect("source");
+    }
+    let uri = |name: &str| file_uri(&source_dir.join(name));
+
+    // `math.simf` stays closed: `main.simf` reads it from disk.
+    let mut server = LspProcess::spawn();
+    server.initialize(&file_uri(&root_path), &json!({}));
+    for (name, text) in [("main.simf", MAIN), ("other.simf", OTHER)] {
+        server.notify(
+            "textDocument/didOpen",
+            &json!({
+                "textDocument": {
+                    "uri": uri(name),
+                    "languageId": "simplicityhl",
+                    "version": 1,
+                    "text": text
+                }
+            }),
+        );
+        server.diagnostics(&uri(name), 1);
+    }
+
+    let response = server.request(
+        2,
+        "textDocument/references",
+        &json!({
+            "textDocument": { "uri": uri("main.simf") },
+            "position": { "line": 7, "character": 25 },
+            "context": { "includeDeclaration": false }
+        }),
+    );
+
+    let mut found = response["result"]
+        .as_array()
+        .expect("locations")
+        .iter()
+        .map(|location| location["uri"].as_str().expect("uri").to_string())
+        .collect::<Vec<_>>();
+    found.sort_unstable();
+    let mut expected = ["math.simf", "main.simf", "other.simf"].map(uri).to_vec();
+    expected.sort_unstable();
+    assert_eq!(found, expected, "{response}");
+    server.shutdown();
+}
+
+#[test]
 fn target_setting_change_reanalyzes_open_documents_and_switches_jet_docs() {
     let root = TempDir::new().expect("workspace");
     fs::create_dir_all(root.path().join("simf")).expect("source directory");

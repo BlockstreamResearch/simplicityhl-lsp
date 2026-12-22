@@ -404,7 +404,7 @@ impl LanguageServer for Backend {
 
         match doc.reference_target(params.text_document_position.position)? {
             None => Ok(None),
-            Some(ReferenceTarget::Name(name)) => Ok(Some(doc.find_all_references(name)?)),
+            Some(ReferenceTarget::Name(name)) => Ok(Some(documents.find_calls_named(name))),
             Some(ReferenceTarget::Function(identity)) => {
                 Ok(Some(documents.find_references_to(&identity)))
             }
