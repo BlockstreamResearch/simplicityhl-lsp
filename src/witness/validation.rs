@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use ropey::Rope;
+use thiserror::Error;
 use tower_lsp_server::lsp_types::{Diagnostic, DiagnosticSeverity, Range, Uri};
 
 use simplicityhl::error::DiagnosticManager;
@@ -23,12 +24,12 @@ pub enum WitnessFileKind {
     Arguments,
 }
 
-impl WitnessFileKind {
-    /// The kind of the file at `path`, or `None` if it is not a witness file.
-    pub fn from_path(path: impl AsRef<Path>) -> Option<Self> {
-        Self::try_from(FileKind::try_from(path.as_ref()).ok()?).ok()
-    }
+/// The file is not a [`WitnessFileKind`].
+#[derive(Debug, Error, PartialEq, Eq)]
+#[error("not a `.wit` or `.args` file")]
+pub struct NotWitnessFile;
 
+impl WitnessFileKind {
     /// Names and types that `program` declares for this kind of file.
     fn declared(self, program: &AbiMeta) -> &HashMap<TemplateProgramWitness, ResolvedType> {
         match self {
@@ -72,14 +73,14 @@ impl WitnessFileKind {
     }
 }
 
-impl TryFrom<FileKind> for WitnessFileKind {
-    type Error = FileKind;
+impl TryFrom<&Path> for WitnessFileKind {
+    type Error = NotWitnessFile;
 
-    fn try_from(kind: FileKind) -> Result<Self, Self::Error> {
-        match kind {
-            FileKind::Witness => Ok(Self::Witness),
-            FileKind::Arguments => Ok(Self::Arguments),
-            FileKind::Program | FileKind::Simplicity => Err(kind),
+    fn try_from(path: &Path) -> Result<Self, Self::Error> {
+        match FileKind::try_from(path) {
+            Ok(FileKind::Witness) => Ok(Self::Witness),
+            Ok(FileKind::Arguments) => Ok(Self::Arguments),
+            Ok(FileKind::Program | FileKind::Simplicity) | Err(_) => Err(NotWitnessFile),
         }
     }
 }
@@ -99,7 +100,7 @@ where
 /// Only the extension changes, so the URI matches the program's open document.
 pub fn program_uri(uri: &Uri) -> Option<Uri> {
     let path = Path::new(uri.as_str());
-    WitnessFileKind::from_path(path)?;
+    WitnessFileKind::try_from(path).ok()?;
 
     let program = path.with_extension(FileKind::Program.extension());
 
@@ -130,7 +131,7 @@ pub fn validate(text: &str) -> Vec<Diagnostic> {
 /// Check a document that passed [`validate`] against the names and types its program declares.
 /// Each name is checked on its own, so every bad value is reported at its key.
 pub fn validate_against_program(text: &str, path: &Path, program: &AbiMeta) -> Vec<Diagnostic> {
-    let Some(kind) = WitnessFileKind::from_path(path) else {
+    let Ok(kind) = WitnessFileKind::try_from(path) else {
         return Vec::new();
     };
 

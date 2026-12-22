@@ -122,7 +122,7 @@ fn file_kind_comes_from_the_extension_case_insensitively() {
         ("contract", None),
     ] {
         let path = Path::new(path);
-        assert_eq!(WitnessFileKind::from_path(path), kind, "{path:?}");
+        assert_eq!(WitnessFileKind::try_from(path).ok(), kind, "{path:?}");
     }
 }
 
